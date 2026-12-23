@@ -47,7 +47,7 @@ def main() -> int:
         "crc32": f"0x{crc32:08X}",
         "crc32Int": crc32,
         "builtAt": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-        "notes": "修复三档自动换挡消隐时序、VBIAS 滤波降噪、猫尾线安全选压、默认无光污染灯效与 WebUSB 网址提示",
+        "notes": "按采集顺序发送数据，标记采样缺口和换挡估算点，修正电流舍入，增加只读 ADC 诊断，减少重复 LED 刷新",
     }
     (OUT_DIR / "manifest.json").write_text(
         json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"

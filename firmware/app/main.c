@@ -1,5 +1,7 @@
 #include "boot_shared.h"
 #include "protocol.h"
+#include "measurement.h"
+#include "stream_queue.h"
 #include "usbhs_app.h"
 #include "ch32v30x.h"
 #include <string.h>
@@ -222,23 +224,23 @@ static uint16_t encode_current_100na(int32_t i_100na)
 #define STREAM_MAX_FS_SAMPLES  10u
 
 static __attribute__((aligned(4))) uint8_t s_stream_buf[2][512];
-static volatile uint8_t  s_stream_wr_idx = 0u;
-static volatile uint8_t  s_stream_ready[2] = {0u, 0u};
+static stream_queue_t s_stream_queue;
 static volatile uint16_t s_stream_ready_len[2] = {0u, 0u};
 
 static uint8_t  s_cur_pkt_cnt   = 0u;
 static uint32_t s_cur_pkt_ts    = 0u;
 static uint32_t s_cur_pkt_vsum  = 0u;
-static uint16_t s_stream_seq    = 0u;
 static int64_t  s_decim_isum    = 0;
 static uint8_t  s_decim_cnt     = 0u;
 static uint8_t  s_decim_rmax    = 0u;
+static uint8_t  s_decim_settling = 0u;
 
-static void stream_reset(void)
+static void stream_reset(uint8_t mode)
 {
     __disable_irq();
-    s_stream_ready[0] = 0u;
-    s_stream_ready[1] = 0u;
+    s_stream_mode = mode;
+    s_decim_settling = 0u;
+    stream_queue_reset(&s_stream_queue);
     s_cur_pkt_cnt     = 0u;
     s_cur_pkt_vsum    = 0u;
     s_decim_isum      = 0;
@@ -256,32 +258,30 @@ static uint8_t make_status_flags(void)
                    | (s_range_lock != RANGE_AUTO ? (1u << 7) : 0u));
 }
 
-static void stream_push_point(int32_t i_100na, uint8_t rng, uint16_t vbus_mv, uint16_t rate)
+static void stream_push_point(int32_t i_100na, uint8_t rng, uint16_t vbus_mv, uint16_t rate, uint8_t settling)
 {
-    uint8_t idx = s_stream_wr_idx;
-    if (s_stream_ready[idx]) {
-        /* Host fell behind, drop cleanly */
-        s_cur_pkt_cnt = 0u;
-        return;
-    }
-
+    if (!stream_writable(&s_stream_queue)) return;
+    uint8_t idx = s_stream_queue.write_idx;
     uint8_t target_cnt;
     if (g_usb_is_hs) {
         target_cnt = (rate == 10000u) ? 100u : 50u;
     } else {
-        target_cnt = STREAM_MAX_FS_SAMPLES; /* 16 + 40 + 3 = 59 B <= 64 B */
+        target_cnt = STREAM_MAX_FS_SAMPLES; /* 16 + 40 + 3 + 2 = 61 B <= 64 B */
     }
 
     uint8_t *buf = s_stream_buf[idx];
+    const uint16_t range_bytes = (target_cnt + 3u) / 4u;
+    const uint16_t quality_bytes = (target_cnt + 7u) / 8u;
     if (s_cur_pkt_cnt == 0u) {
         s_cur_pkt_ts   = millis();
         s_cur_pkt_vsum = 0u;
-        memset(buf + sizeof(ampcat_stream_hdr_t) + target_cnt * 4u, 0, (target_cnt + 3u) / 4u);
+        memset(buf + sizeof(ampcat_stream_hdr_t) + target_cnt * 4u, 0, range_bytes + quality_bytes);
     }
 
     int32_t *samples = (int32_t *)(buf + sizeof(ampcat_stream_hdr_t));
     uint8_t *ranges  = buf + sizeof(ampcat_stream_hdr_t) + target_cnt * 4u;
 
+    if (settling) ranges[range_bytes + (s_cur_pkt_cnt >> 3)] |= 1u << (s_cur_pkt_cnt & 7u);
     samples[s_cur_pkt_cnt] = i_100na;
     ranges[s_cur_pkt_cnt >> 2] |= (uint8_t)((rng & 0x03u) << ((s_cur_pkt_cnt & 3u) * 2u));
     s_cur_pkt_vsum += vbus_mv;
@@ -290,7 +290,7 @@ static void stream_push_point(int32_t i_100na, uint8_t rng, uint16_t vbus_mv, ui
     if (s_cur_pkt_cnt >= target_cnt) {
         ampcat_stream_hdr_t *hdr = (ampcat_stream_hdr_t *)buf;
         hdr->magic        = PKT_MAGIC_STREAM;
-        hdr->seq          = s_stream_seq++;
+        hdr->seq          = s_stream_queue.seq++;
         hdr->timestamp_ms = s_cur_pkt_ts;
         hdr->sample_rate  = rate;
         hdr->vbus_mv      = (uint16_t)(s_cur_pkt_vsum / target_cnt);
@@ -300,9 +300,8 @@ static void stream_push_point(int32_t i_100na, uint8_t rng, uint16_t vbus_mv, ui
 
         s_stream_ready_len[idx] = (uint16_t)(sizeof(ampcat_stream_hdr_t)
                                              + target_cnt * 4u
-                                             + ((target_cnt + 3u) / 4u));
-        s_stream_ready[idx] = 1u;
-        s_stream_wr_idx     = idx ^ 1u;
+                                             + range_bytes + quality_bytes);
+        stream_publish(&s_stream_queue);
         s_cur_pkt_cnt       = 0u;
     }
 }
@@ -504,6 +503,18 @@ static volatile uint16_t s_downrange_cnt   = 0u;
 static volatile int32_t  s_hold_i_100na    = 0;
 static float             s_vbias_adc       = 0.0f;
 
+/* Diagnostics: the ISR publishes one coherent block only on request.
+ * ADC codes include MCU calibration only, before bias and shunt gain. */
+typedef struct {
+    uint32_t time_ms;
+    uint8_t ranks, frames, range, blank;
+    float bias_code, mv_per_code, zero_mid_mv, gain_mid;
+    uint16_t codes[ADC_HALF_FRAMES][ADC_CH_COUNT];
+} adc_snapshot_t;
+_Static_assert(sizeof(adc_snapshot_t) == 24 + 2 * ADC_HALF_FRAMES * ADC_CH_COUNT, "ADC wire layout");
+static volatile adc_snapshot_t s_snapshot;
+static volatile uint8_t s_snapshot_pending;
+
 static void adc_dma_tim3_init(void)
 {
     RCC_APB2PeriphClockCmd(RCC_APB2Periph_ADC1, ENABLE);
@@ -530,13 +541,13 @@ static void adc_dma_tim3_init(void)
     adc.ADC_NbrOfChannel       = ADC_CH_COUNT;
     ADC_Init(ADC1, &adc);
 
-    /* 6-ch scan order: 28.5 cycles (~3.4 us/ch -> 20.5 us total << 100 us slot) */
-    ADC_RegularChannelConfig(ADC1, ADC_Channel_12, 1, ADC_SampleTime_28Cycles5); /* PC2: IADC_LOW */
-    ADC_RegularChannelConfig(ADC1, ADC_Channel_13, 2, ADC_SampleTime_28Cycles5); /* PC3: IADC_MID */
-    ADC_RegularChannelConfig(ADC1, ADC_Channel_4,  3, ADC_SampleTime_28Cycles5); /* PA4: IADC_HIGH */
-    ADC_RegularChannelConfig(ADC1, ADC_Channel_5,  4, ADC_SampleTime_28Cycles5); /* PA5: VADC_IN */
-    ADC_RegularChannelConfig(ADC1, ADC_Channel_6,  5, ADC_SampleTime_28Cycles5); /* PA6: VREF_3V0 */
-    ADC_RegularChannelConfig(ADC1, ADC_Channel_7,  6, ADC_SampleTime_28Cycles5); /* PA7: VBIAS_88MV */
+    /* Rank order in the ADC snapshot: I_LOW, I_MID, I_HIGH, VBUS, VREF, VBIAS. */
+    static const uint8_t channels[ADC_CH_COUNT] = {
+        ADC_Channel_12, ADC_Channel_13, ADC_Channel_4, ADC_Channel_5, ADC_Channel_6, ADC_Channel_7
+    };
+    for (uint8_t i = 0; i < ADC_CH_COUNT; ++i) {
+        ADC_RegularChannelConfig(ADC1, channels[i], i + 1u, ADC_SampleTime_28Cycles5);
+    }
 
     ADC_DMACmd(ADC1, ENABLE);
     ADC_Cmd(ADC1, ENABLE);
@@ -591,40 +602,29 @@ static inline uint16_t adc_apply_cal(uint16_t raw)
     return (uint16_t)v;
 }
 
+static inline int32_t convert_current(uint8_t channel, float code, float bias, float mv_per_lsb)
+{
+    float mv = (code - bias) * mv_per_lsb;
+    if (channel == RANGE_UA) return current_round((mv - s_cal.zero_low_mv) * 2.0f * s_cal.gain_low);
+    if (channel == RANGE_MA) return current_round((mv - s_cal.zero_mid_mv) * 200.0f * s_cal.gain_mid);
+    return current_round((mv - s_cal.zero_high_mv) * 10000.0f * s_cal.gain_high);
+}
+
 static inline int32_t decode_frame_i_100na(uint8_t block_rng, uint16_t r_low, uint16_t r_mid,
                                            uint16_t r_high, float vbias_adc, float mv_per_lsb,
                                            uint8_t *used_rng)
 {
-    /* Series shunt topology: R1(20mR) is always in series; R2(1R) is in series in uA & mA ranges.
-     * If a lower channel clips (>3850) mid-block before PMOS switching, seamlessly read the next higher shunt. */
-    if (block_rng == RANGE_UA) {
-        if (r_low < 3850u) {
-            *used_rng = RANGE_UA;
-            float d_mv = ((float)r_low - vbias_adc) * mv_per_lsb - s_cal.zero_low_mv;
-            return (int32_t)(d_mv * 2.0f * s_cal.gain_low);
-        }
-        if (r_mid < 3850u) {
-            *used_rng = RANGE_MA;
-            float d_mv = ((float)r_mid - vbias_adc) * mv_per_lsb - s_cal.zero_mid_mv;
-            return (int32_t)(d_mv * 200.0f * s_cal.gain_mid);
-        }
-        *used_rng = RANGE_A;
-        float d_mv = ((float)r_high - vbias_adc) * mv_per_lsb - s_cal.zero_high_mv;
-        return (int32_t)(d_mv * 10000.0f * s_cal.gain_high);
-    } else if (block_rng == RANGE_MA) {
-        if (r_mid < 3850u) {
-            *used_rng = RANGE_MA;
-            float d_mv = ((float)r_mid - vbias_adc) * mv_per_lsb - s_cal.zero_mid_mv;
-            return (int32_t)(d_mv * 200.0f * s_cal.gain_mid);
-        }
-        *used_rng = RANGE_A;
-        float d_mv = ((float)r_high - vbias_adc) * mv_per_lsb - s_cal.zero_high_mv;
-        return (int32_t)(d_mv * 10000.0f * s_cal.gain_high);
-    } else {
-        *used_rng = RANGE_A;
-        float d_mv = ((float)r_high - vbias_adc) * mv_per_lsb - s_cal.zero_high_mv;
-        return (int32_t)(d_mv * 10000.0f * s_cal.gain_high);
+    /* A clipped fine channel can still be read on the next series shunt. */
+    if (block_rng == RANGE_UA && r_low < 3850u) {
+        *used_rng = RANGE_UA;
+        return convert_current(*used_rng, r_low, vbias_adc, mv_per_lsb);
     }
+    if (block_rng <= RANGE_MA && r_mid < 3850u) {
+        *used_rng = RANGE_MA;
+        return convert_current(*used_rng, r_mid, vbias_adc, mv_per_lsb);
+    }
+    *used_rng = RANGE_A;
+    return convert_current(*used_rng, r_high, vbias_adc, mv_per_lsb);
 }
 
 static void process_adc_half(const volatile uint16_t frames[ADC_HALF_FRAMES][ADC_CH_COUNT])
@@ -779,7 +779,7 @@ static void process_adc_half(const volatile uint16_t frames[ADC_HALF_FRAMES][ADC
         if (++s_bb_sec_n >= 10000u) {
             ampcat_bb_entry_t *e = &s_bb_ring[s_bb_head];
             e->min_enc = encode_current_100na(s_bb_sec_min);
-            e->avg_enc = encode_current_100na((int32_t)(s_bb_sec_sum / 10000));
+            e->avg_enc = encode_current_100na(mean_100na(s_bb_sec_sum, 10000));
             e->max_enc = encode_current_100na(s_bb_sec_max);
             e->vbus_mv = (uint16_t)(s_bb_vbus_sum / 10000u);
 
@@ -796,17 +796,36 @@ static void process_adc_half(const volatile uint16_t frames[ADC_HALF_FRAMES][ADC
 
         /* Real-time USB Stream push */
         if (s_stream_mode == STREAM_10KSPS) {
-            stream_push_point(i_100na, used_rng, vbus_mv, 10000u);
+            stream_push_point(i_100na, used_rng, vbus_mv, 10000u, i < blank_n);
         } else if (s_stream_mode == STREAM_1KSPS) {
+            s_decim_settling |= (i < blank_n);
             s_decim_isum += i_100na;
             if (used_rng > s_decim_rmax) s_decim_rmax = used_rng;
             if (++s_decim_cnt >= 10u) {
-                stream_push_point((int32_t)(s_decim_isum / 10), s_decim_rmax, vbus_mv, 1000u);
+                stream_push_point(mean_100na(s_decim_isum, 10), s_decim_rmax, vbus_mv, 1000u, s_decim_settling);
+                s_decim_settling = 0u;
                 s_decim_isum = 0;
                 s_decim_cnt  = 0u;
                 s_decim_rmax = 0u;
             }
         }
+    }
+
+    if (s_snapshot_pending) {
+        s_snapshot.time_ms = millis();
+        s_snapshot.ranks = ADC_CH_COUNT;
+        s_snapshot.frames = ADC_HALF_FRAMES;
+        s_snapshot.range = block_rng;
+        s_snapshot.blank = blank_n;
+        s_snapshot.bias_code = vbias_adc;
+        s_snapshot.mv_per_code = mv_per_lsb;
+        s_snapshot.zero_mid_mv = s_cal.zero_mid_mv;
+        s_snapshot.gain_mid = s_cal.gain_mid;
+        for (unsigned i = 0; i < ADC_HALF_FRAMES; ++i) {
+            for (unsigned rank = 0; rank < ADC_CH_COUNT; ++rank)
+                s_snapshot.codes[i][rank] = adc_apply_cal(frames[i][rank]);
+        }
+        s_snapshot_pending = 0;
     }
 
     /* Apply hardware range switch AFTER decoding this block, blanking start of the NEXT block */
@@ -1010,6 +1029,25 @@ static void handle_ctrl_cmd(const uint8_t *req, uint16_t req_len)
         break;
     }
 
+    case CMD_GET_ADC_BLOCK: {
+        if (!g_usb_is_hs) {
+            rsp[4] = STATUS_ERR_PARAM;
+            break;
+        }
+        uint32_t start = millis();
+        s_snapshot_pending = 1;
+        while (s_snapshot_pending && millis() - start < 5u) {}
+        if (s_snapshot_pending) {
+            s_snapshot_pending = 0;
+            rsp[4] = STATUS_ERR_FAULT;
+            break;
+        }
+        const volatile uint8_t *bytes = (const volatile uint8_t *)&s_snapshot;
+        for (unsigned i = 0; i < sizeof(s_snapshot); ++i) rsp[5 + i] = bytes[i];
+        rsp_len = 5u + sizeof(s_snapshot);
+        break;
+    }
+
     case CMD_GET_BLACKBOX: {
         uint16_t start_idx = (req_len >= 6u) ? rd_u16(&req[4]) : 0u;
         uint16_t want      = (req_len >= 8u) ? rd_u16(&req[6]) : 50u;
@@ -1050,8 +1088,7 @@ static void handle_ctrl_cmd(const uint8_t *req, uint16_t req_len)
             rsp[4] = STATUS_ERR_PARAM;
             break;
         }
-        s_stream_mode = req[4];
-        stream_reset();
+        stream_reset(req[4]);
         break;
 
     case CMD_CALIBRATE_ZERO: {
@@ -1261,7 +1298,14 @@ static void update_status_led(uint32_t now)
             }
         }
     }
-    ws2812_set_rgb(r, g, b);
+    /* A latched WS2812 needs no periodic refresh. Avoid SPI traffic at
+     * 20 Hz when dark or steady; the first status still replaces boot blue. */
+    static uint32_t last_rgb = UINT32_MAX;
+    uint32_t rgb = ((uint32_t)r << 16) | ((uint32_t)g << 8) | b;
+    if (rgb != last_rgb) {
+        ws2812_set_rgb(r, g, b);
+        last_rgb = rgb;
+    }
 }
 
 /* ---------------- Flush UART4 RX Ring -> Event Queue ---------------- */
@@ -1369,14 +1413,11 @@ int main(void)
         /* 2. Pump EP2 High-Speed Stream Packets (0xAC01) & Events (0xAC04) */
         if (g_usb_configured && !usbhs_app_ep2_tx_busy()) {
             uint8_t sent = 0u;
-            for (uint8_t idx = 0; idx < 2u; idx++) {
-                if (s_stream_ready[idx]) {
-                    if (usbhs_app_send_ep2(s_stream_buf[idx], s_stream_ready_len[idx])) {
-                        s_stream_ready[idx] = 0u;
-                        sent = 1u;
-                    }
-                    break;
-                }
+            /* Always drain in acquisition order, even with both slots full. */
+            uint8_t idx = s_stream_queue.read_idx;
+            if (s_stream_queue.ready[idx] && usbhs_app_send_ep2(s_stream_buf[idx], s_stream_ready_len[idx])) {
+                stream_release(&s_stream_queue);
+                sent = 1u;
             }
             if (!sent && s_evt_tail != s_evt_head) {
                 static uint8_t evt_pkt[sizeof(ampcat_event_hdr_t) + EVT_MAX_PAYLOAD];

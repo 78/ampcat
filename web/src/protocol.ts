@@ -25,6 +25,7 @@ export const CMD = {
   UART_TX_DATA: 0x0c,
   SET_RANGE_MODE: 0x0d,
   RESET_CAL: 0x0e,
+  GET_ADC_BLOCK: 0x0f,
   ENTER_BOOTLOADER: 0xf0,
 } as const;
 
@@ -72,6 +73,7 @@ export interface StreamPacket {
   ocpTripped: boolean;
   samplesUa: Float32Array;
   ranges: Uint8Array;
+  settling?: Uint8Array;
 }
 
 export interface EventPacket {
@@ -152,7 +154,11 @@ export function parseAsyncPacket(data: DataView): { stream?: StreamPacket; event
     const flags = data.getUint8(14);
     const count = data.getUint8(15);
 
-    if (data.byteLength < 16 + count * 4) return {};
+    const qualityOff = 16 + count * 4 + Math.ceil(count / 4);
+    if (!count || count > 100 || (sampleRate !== 1000 && sampleRate !== 10000) || data.byteLength < qualityOff) return {};
+    const hasQuality = data.byteLength >= qualityOff + Math.ceil(count / 8);
+    if (data.byteLength > qualityOff && !hasQuality) return {};
+    const settling = hasQuality ? new Uint8Array(count) : undefined;
     const samplesUa = new Float32Array(count);
     for (let i = 0; i < count; i++) {
       samplesUa[i] = data.getInt32(16 + i * 4, true) * 0.1;
@@ -160,8 +166,9 @@ export function parseAsyncPacket(data: DataView): { stream?: StreamPacket; event
     const ranges = new Uint8Array(count);
     const rngOff = 16 + count * 4;
     for (let i = 0; i < count; i++) {
+      if (settling) settling[i] = (data.getUint8(qualityOff + (i >> 3)) >> (i & 7)) & 1;
       const byteIdx = rngOff + (i >> 2);
-      const b = byteIdx < data.byteLength ? data.getUint8(byteIdx) : 0;
+      const b = data.getUint8(byteIdx);
       ranges[i] = (b >> ((i & 3) * 2)) & 0x03;
     }
     return {
@@ -178,6 +185,7 @@ export function parseAsyncPacket(data: DataView): { stream?: StreamPacket; event
         ocpTripped: (flags & 0x40) !== 0,
         samplesUa,
         ranges,
+        settling,
       },
     };
   }

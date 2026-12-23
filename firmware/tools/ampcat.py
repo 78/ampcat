@@ -56,6 +56,7 @@ CMD_SET_DATA_MUX = 0x0B
 CMD_UART_TX_DATA = 0x0C
 CMD_SET_RANGE_MODE = 0x0D
 CMD_RESET_CAL = 0x0E
+CMD_GET_ADC_BLOCK = 0x0F
 CMD_ENTER_BOOTLOADER = 0xF0
 
 PKT_MAGIC_STREAM = 0xAC01
@@ -240,19 +241,40 @@ def get_info(dev: AmpCatUSB) -> dict:
     }
 
 
+def get_adc_block(dev: AmpCatUSB) -> dict:
+    """Read one 1 ms block on firmware 1.02+ over high-speed USB."""
+    payload = dev.cmd(CMD_GET_ADC_BLOCK)
+    header = struct.Struct("<IBBBBffff")
+    if len(payload) != header.size + 10 * 6 * 2:
+        raise ValueError("Unexpected ADC block size")
+    ts_ms, channels, frames, rng, blank, bias, scale, zero, gain = header.unpack_from(payload)
+    if (channels, frames) != (6, 10) or rng > 2 or blank > frames:
+        raise ValueError("Invalid ADC block header")
+    return {
+        "ts_ms": ts_ms, "range": rng, "blank": blank, "bias_code": bias,
+        "mv_per_code": scale, "zero_mid_mv": zero, "gain_mid": gain,
+        "frames": list(struct.iter_unpack("<6H", payload[header.size:])),
+    }
+
+
 def parse_stream_pkt(pkt: bytes):
     if len(pkt) < 16:
         return None
     magic, seq, ts_ms, rate, vbus_mv, vdda_mv, flags, count = struct.unpack("<HHIHHHBB", pkt[:16])
     if magic != PKT_MAGIC_STREAM:
         return None
-    if len(pkt) < 16 + count * 4:
+    range_len = (count + 3) // 4
+    if not 1 <= count <= 100 or rate not in (1000, 10000) or len(pkt) < 16 + count * 4 + range_len:
         return None
     samples = struct.unpack(f"<{count}i", pkt[16 : 16 + count * 4])
     rng_bytes = pkt[16 + count * 4 :]
+    quality = rng_bytes[range_len:]
+    if quality and len(quality) < (count + 7) // 8:
+        return None
+    settling = [(quality[i // 8] >> (i % 8)) & 1 for i in range(count)] if quality else None
     ranges = []
     for idx in range(count):
-        b = rng_bytes[idx >> 2] if (idx >> 2) < len(rng_bytes) else 0
+        b = rng_bytes[idx >> 2]
         ranges.append((b >> ((idx & 3) * 2)) & 0x03)
     return {
         "seq": seq,
@@ -263,6 +285,7 @@ def parse_stream_pkt(pkt: bytes):
         "flags": flags,
         "samples_ua": [s * 0.1 for s in samples],
         "ranges": ranges,
+        "settling": settling,
     }
 
 
