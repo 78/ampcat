@@ -122,6 +122,14 @@ function selectSettingsTab(tabId: 'tab-general' | 'tab-uart' | 'tab-ota'): void 
   document.querySelectorAll('.tab-pane').forEach((p) => {
     p.classList.toggle('hidden', p.id !== tabId);
   });
+  if (tabId === 'tab-ota' && !otaBusy) {
+    void fetchFirmwareManifest().then((m) => {
+      if (m) {
+        latestManifest = m;
+        updateOtaUi();
+      }
+    });
+  }
 }
 
 function openSettings(tabId: 'tab-general' | 'tab-uart' | 'tab-ota' = 'tab-general'): void {
@@ -720,8 +728,15 @@ async function startOtaWithBinary(bin: Uint8Array): Promise<void> {
 $('ota-badge').addEventListener('click', () => openSettings('tab-ota'));
 
 $('btn-ota-online').addEventListener('click', async () => {
-  if (!latestManifest || otaBusy) return;
+  if (otaBusy) return;
   try {
+    setOtaProgress({ phase: 'reboot', message: '正在核对最新固件清单…', percent: 1 });
+    const fresh = await fetchFirmwareManifest();
+    if (fresh) {
+      latestManifest = fresh;
+      updateOtaUi();
+    }
+    if (!latestManifest) throw new Error('未获取到线上固件清单');
     setOtaProgress({ phase: 'reboot', message: `正在下载 v${latestManifest.version} 固件并校验…`, percent: 2 });
     const bin = await fetchFirmwareBinary(latestManifest);
     await startOtaWithBinary(bin);
