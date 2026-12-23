@@ -6,8 +6,20 @@
 
 | 独立归档中的位置 | 内容 |
 | --- | --- |
+| `assets-v1.0`（`67d36ac`） | 缺少生成脚本的 PCB 三维工程及预览、早期概念图，以及原始工程压缩包和校验清单 |
 | `main`（`e475d33`） | 精简前的完整项目，含原始 ZIP、3D、装配 STEP、渲染图及设计图片 |
 | 原标签 `v1.0`（`9c28da2`）下的 `_archive/` | 早期 V1.1、V1.2、V1.2.1、V1.3 和四层 A 至 H 版 |
+
+## 取回无法直接重建的资料
+
+仅克隆 GitHub 上的精简仓库无法取回这些资料。请在存有 `../ampcat-history.git` 的电脑上操作。以下命令将 8 个原文件导出到新的临时目录，逐项校验并显示导出路径。
+
+```sh
+dest=$(mktemp -d) &&
+  git --git-dir=../ampcat-history.git archive assets-v1.0 | tar -xf - -C "$dest" &&
+  (cd "$dest" && shasum -a 256 -c SHA256SUMS) &&
+  printf '%s\n' "$dest"
+```
 
 ## 导出完整 v1.0 项目
 
