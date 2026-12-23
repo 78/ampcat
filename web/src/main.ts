@@ -7,8 +7,18 @@ import {
   fmtPowerMw,
   StreamPacket,
 } from './protocol';
+import {
+  fetchFirmwareBinary,
+  fetchFirmwareManifest,
+  FirmwareManifest,
+  flashFirmwareToBootloader,
+  NeedsBootloaderPickerError,
+  OtaProgress,
+  pickBootloaderDevice,
+  waitForBootloaderDevice,
+} from './ota';
 import { WaveformScope, WindowStats } from './scope';
-import { AmpCatWebUSB } from './webusb';
+import { AmpCatWebUSB, USBDevice } from './webusb';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -19,6 +29,9 @@ let streamRateMode: 1 | 2 = 1; // 1 kSPS default (holds 10 min in browser RAM)
 let lastSeq: number | null = null;
 let droppedPkts = 0;
 let lastInfo: DeviceInfo | null = null;
+let latestManifest: FirmwareManifest | null = null;
+let otaBusy = false;
+let pendingOtaBin: Uint8Array | null = null;
 
 /* ---------------- Theme Management (auto / light / dark, follows OS by default) ---------------- */
 type ThemePref = 'auto' | 'light' | 'dark';
@@ -61,6 +74,7 @@ function closeMenu(): void {
 }
 
 function closeModals(): void {
+  if (otaBusy) return;
   $('modal-backdrop').classList.add('hidden');
   document.querySelectorAll('.modal').forEach((m) => m.classList.add('hidden'));
 }
@@ -181,6 +195,7 @@ function syncUiFromInfo(info: DeviceInfo): void {
   $<HTMLInputElement>('rng-led').value = String(info.ledBrightness);
   $('lbl-led-val').textContent = `${info.ledBrightness}%`;
   updateMenuHints();
+  updateOtaUi();
 }
 
 function setConnectedState(connected: boolean): void {
@@ -195,8 +210,10 @@ function setConnectedState(connected: boolean): void {
     $<HTMLButtonElement>(id).disabled = !connected;
   }
   if (!connected) {
+    lastInfo = null;
     $('conn-meta').textContent = '未连接';
     updateAttachBadge(0);
+    updateOtaUi();
   }
 }
 
@@ -527,6 +544,168 @@ async function sendUartLine(): Promise<void> {
 $('btn-uart-send').addEventListener('click', () => void sendUartLine());
 $('uart-tx-input').addEventListener('keydown', (e) => {
   if (e.key === 'Enter') void sendUartLine();
+});
+
+/* ---------------- WebUSB OTA Firmware Upgrade ---------------- */
+function setOtaProgress(p: OtaProgress): void {
+  $('ota-progress-wrap').classList.remove('hidden');
+  $('ota-progress-bar').style.width = `${Math.max(0, Math.min(100, p.percent))}%`;
+  $('ota-status-text').textContent = p.message;
+}
+
+function updateOtaUi(): void {
+  const badge = $<HTMLButtonElement>('ota-badge');
+  const menuHint = $('menu-hint-ota');
+  const curEl = $('ota-cur-ver');
+  const latestEl = $('ota-latest-ver');
+  const notesEl = $('ota-notes');
+  const btnOnline = $<HTMLButtonElement>('btn-ota-online');
+  const btnLocal = $<HTMLButtonElement>('btn-ota-local');
+
+  curEl.textContent = lastInfo ? `v${lastInfo.fwVersion}` : '未连接（支持 Bootloader 救砖直刷）';
+
+  if (!latestManifest) {
+    latestEl.textContent = '暂无线上固件';
+    notesEl.textContent = '';
+    badge.classList.add('hidden');
+    menuHint.textContent = '离线';
+    btnOnline.disabled = true;
+    btnLocal.disabled = otaBusy;
+    return;
+  }
+
+  latestEl.textContent = `v${latestManifest.version} · ${(latestManifest.size / 1024).toFixed(1)} KB`;
+  notesEl.textContent = latestManifest.notes ? `更新说明：${latestManifest.notes}` : '';
+
+  const hasUpdate = Boolean(lastInfo && latestManifest.versionCode > lastInfo.fwVersionCode);
+  if (hasUpdate) {
+    badge.textContent = `可升级 v${latestManifest.version}`;
+    badge.classList.remove('hidden');
+    menuHint.textContent = `有新版本 v${latestManifest.version}`;
+    btnOnline.textContent = `升级到 v${latestManifest.version}`;
+  } else {
+    badge.classList.add('hidden');
+    menuHint.textContent = lastInfo ? '已是最新' : `v${latestManifest.version}`;
+    btnOnline.textContent = lastInfo ? `重新刷入 v${latestManifest.version}` : `刷入 v${latestManifest.version}`;
+  }
+
+  btnOnline.disabled = otaBusy;
+  btnLocal.disabled = otaBusy;
+}
+
+async function finishFlashOnBootloader(blDev: USBDevice, bin: Uint8Array): Promise<void> {
+  const res = await flashFirmwareToBootloader(blDev, bin, setOtaProgress);
+  setOtaProgress({
+    phase: 'done',
+    message: `升级成功！CRC32=${res.crcHex}（耗时 ${res.elapsedSec.toFixed(2)}s），正在重连设备…`,
+    percent: 100,
+  });
+  appendLog(0, 'sys', `[OTA] 刷入成功 (${bin.length} B, CRC32=${res.crcHex}, BL v${res.blVer})`);
+  pendingOtaBin = null;
+  $('ota-picker-row').classList.add('hidden');
+
+  usb.setAutoReconnect(true);
+  // Wait up to 4s for new App to enumerate and reconnect cleanly
+  for (let i = 0; i < 20; i++) {
+    await new Promise((r) => setTimeout(r, 200));
+    if (usb.isConnected()) break;
+    try {
+      const ok = await usb.tryAutoReconnect();
+      if (ok) {
+        await onConnected();
+        break;
+      }
+    } catch {
+      // still enumerating
+    }
+  }
+  setOtaProgress({
+    phase: 'done',
+    message: lastInfo
+      ? `升级完成！当前运行固件 v${lastInfo.fwVersion}`
+      : '刷入完成！请点击右上角「连接设备」。',
+    percent: 100,
+  });
+}
+
+async function startOtaWithBinary(bin: Uint8Array): Promise<void> {
+  if (otaBusy) return;
+  otaBusy = true;
+  pendingOtaBin = bin;
+  $('ota-picker-row').classList.add('hidden');
+  updateOtaUi();
+
+  try {
+    if (usb.isConnected()) {
+      setOtaProgress({ phase: 'reboot', message: '正在重启设备进入 Bootloader…', percent: 3 });
+      await usb.enterBootloader();
+      setConnectedState(false);
+      await new Promise((r) => setTimeout(r, 350));
+    }
+    setOtaProgress({ phase: 'connect', message: '等待 AmpCat Bootloader 就绪…', percent: 5 });
+    const blDev = await waitForBootloaderDevice(5000);
+    await finishFlashOnBootloader(blDev, bin);
+  } catch (err) {
+    if (err instanceof NeedsBootloaderPickerError) {
+      $('ota-picker-row').classList.remove('hidden');
+      setOtaProgress({ phase: 'connect', message: err.message, percent: 5 });
+    } else {
+      setOtaProgress({ phase: 'connect', message: `升级失败：${(err as Error).message}`, percent: 0 });
+      appendLog(0, 'sys', `[OTA ERR] ${(err as Error).message}`);
+    }
+  } finally {
+    otaBusy = false;
+    updateOtaUi();
+  }
+}
+
+$('ota-badge').addEventListener('click', () => openModal('dlg-ota'));
+
+$('btn-ota-online').addEventListener('click', async () => {
+  if (!latestManifest || otaBusy) return;
+  try {
+    setOtaProgress({ phase: 'reboot', message: `正在下载 v${latestManifest.version} 固件并校验…`, percent: 2 });
+    const bin = await fetchFirmwareBinary(latestManifest);
+    await startOtaWithBinary(bin);
+  } catch (err) {
+    setOtaProgress({ phase: 'connect', message: `下载失败：${(err as Error).message}`, percent: 0 });
+  }
+});
+
+$('btn-ota-pick').addEventListener('click', async () => {
+  if (!pendingOtaBin || otaBusy) return;
+  otaBusy = true;
+  updateOtaUi();
+  try {
+    const blDev = await pickBootloaderDevice();
+    $('ota-picker-row').classList.add('hidden');
+    await finishFlashOnBootloader(blDev, pendingOtaBin);
+  } catch (err) {
+    setOtaProgress({ phase: 'connect', message: `升级失败：${(err as Error).message}`, percent: 0 });
+  } finally {
+    otaBusy = false;
+    updateOtaUi();
+  }
+});
+
+$('btn-ota-local').addEventListener('click', () => {
+  const inp = $<HTMLInputElement>('inp-ota-file');
+  inp.value = '';
+  inp.click();
+});
+
+$('inp-ota-file').addEventListener('change', async () => {
+  const inp = $<HTMLInputElement>('inp-ota-file');
+  const file = inp.files?.[0];
+  if (!file) return;
+  const bin = new Uint8Array(await file.arrayBuffer());
+  await startOtaWithBinary(bin);
+});
+
+// Check latest online firmware manifest on load
+void fetchFirmwareManifest().then((m) => {
+  latestManifest = m;
+  updateOtaUi();
 });
 
 // Auto-reconnect on load

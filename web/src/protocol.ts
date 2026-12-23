@@ -33,6 +33,7 @@ export const PKT_MAGIC_EVENT = 0xac04;
 
 export interface DeviceInfo {
   fwVersion: string;
+  fwVersionCode: number;
   hwVersion: string;
   chipId: string;
   uid: string;
@@ -111,6 +112,7 @@ export function parseInfoPayload(buf: Uint8Array): DeviceInfo {
   const hex8 = (n: number) => n.toString(16).toUpperCase().padStart(8, '0');
   return {
     fwVersion: `${fw >> 8}.${(fw & 0xff).toString().padStart(2, '0')}`,
+    fwVersionCode: fw,
     hwVersion: `${hw >> 8}.${(hw & 0xff).toString().padStart(2, '0')}`,
     chipId: `0x${hex8(chipId)}`,
     uid: `${hex8(uid2)}-${hex8(uid1)}-${hex8(uid0)}`,

@@ -71,7 +71,7 @@ all: $(TARGET).bin $(TARGET).hex
 	echo "Firmware binary size: $$BIN_SIZE bytes (limit: 109568 bytes)"; \
 	if [ $$BIN_SIZE -gt 109568 ]; then echo "ERROR: Exceeds 107 KB!"; exit 1; fi
 
-$(BUILD_DIR)/%.o: %.c
+$(BUILD_DIR)/%.o: %.c protocol.h $(BL_DIR)/boot_shared.h
 	@mkdir -p $(BUILD_DIR)
 	$(CC) $(CFLAGS) -c $< -o $@
 

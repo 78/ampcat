@@ -43,6 +43,7 @@ C_SRCS := \
 	$(SDK_DIR)/Core/core_riscv.c \
 	$(SDK_DIR)/Peripheral/src/ch32v30x_rcc.c \
 	$(SDK_DIR)/Peripheral/src/ch32v30x_gpio.c \
+	$(SDK_DIR)/Peripheral/src/ch32v30x_spi.c \
 	$(SDK_DIR)/Peripheral/src/ch32v30x_flash.c \
 	$(SDK_DIR)/Peripheral/src/ch32v30x_dbgmcu.c \
 	$(SDK_DIR)/Peripheral/src/ch32v30x_misc.c

@@ -12,6 +12,7 @@ __pycache__/
 /firmware/*/build/
 /web/node_modules/
 /web/dist/
+/web/public/firmware/
 
 # 大型预览和交付包单独归档，保留 production 中的 Gerber ZIP
 /hardware/v*/3D/

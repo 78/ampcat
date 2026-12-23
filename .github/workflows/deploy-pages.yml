@@ -1,10 +1,13 @@
-name: Deploy AmpCat WebUI to GitHub Pages
+name: Deploy AmpCat WebUI & OTA Firmware to GitHub Pages
 
 on:
   push:
     branches: ["main"]
     paths:
       - "web/**"
+      - "firmware/app/**"
+      - "firmware/bootloader/boot_shared.h"
+      - "firmware/tools/gen_manifest.py"
       - ".github/workflows/deploy-pages.yml"
   workflow_dispatch:
 
@@ -23,6 +26,16 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+
+      - name: Install RISC-V embedded toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends gcc-riscv64-unknown-elf picolibc-riscv64-unknown-elf
+
+      - name: Build AmpCat production firmware & OTA manifest
+        run: |
+          make -C firmware/app
+          python3 firmware/tools/gen_manifest.py
 
       - name: Setup pnpm
         uses: pnpm/action-setup@v4

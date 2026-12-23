@@ -571,7 +571,55 @@ body {
 .badge-ok     { background: var(--badge-ok-bg);     color: var(--badge-ok-fg);     border-color: var(--badge-ok-bd); }
 .badge-warn   { background: var(--badge-warn-bg);   color: var(--badge-warn-fg);   border-color: var(--badge-warn-bd); }
 .badge-danger { background: var(--badge-danger-bg); color: var(--badge-danger-fg); border-color: var(--badge-danger-bd); }
+.badge-btn    { cursor: pointer; font-family: inherit; transition: filter 0.14s; }
+.badge-btn:hover { filter: brightness(1.08); }
 .hidden { display: none !important; }
+
+/* OTA Upgrade Modal */
+.ota-info-box {
+  background: var(--input-bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ota-ver-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12.5px;
+}
+
+.ota-ver-val {
+  color: var(--text-strong);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-weight: 500;
+}
+
+.ota-progress-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ota-progress-track {
+  width: 100%;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--input-bg);
+  border: 1px solid var(--border);
+  overflow: hidden;
+}
+
+.ota-progress-bar {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--accent);
+  transition: width 0.12s ease-out;
+}
 
 /* Stable Summary Metrics */
 .metrics-grid {

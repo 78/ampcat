@@ -15,6 +15,7 @@
         <span class="brand-title">AmpCat</span>
         <span id="conn-meta" class="brand-meta">未连接</span>
         <span id="attach-badge" class="pill-badge badge-muted">空载</span>
+        <button id="ota-badge" class="pill-badge badge-ok badge-btn hidden" title="检测到新版本固件，点击在线升级">可升级</button>
         <span id="ocp-flag" class="pill-badge badge-danger hidden">OCP 熔断</span>
       </div>
 
@@ -42,6 +43,10 @@
             <button class="menu-item" data-dialog="dlg-hw">
               <span>采样率、校准与指示灯…</span>
               <span id="menu-hint-hw" class="menu-hint">1 kSPS</span>
+            </button>
+            <button class="menu-item" data-dialog="dlg-ota">
+              <span>固件在线升级 (OTA)…</span>
+              <span id="menu-hint-ota" class="menu-hint">检查中</span>
             </button>
             <div class="menu-sep"></div>
             <button id="btn-blackbox" class="menu-item" disabled>
@@ -285,11 +290,66 @@
         <div class="form-row">
           <div>
             <div class="form-title">板载猫爪状态灯亮度</div>
-            <div class="form-desc">调节 WS2812B 指示灯亮度（0% 为关闭）</div>
+            <div class="form-desc">默认 0% 无光污染（过流告警、猫尾线选压及 OTA 升级仍会柔和提示）</div>
           </div>
           <div class="ctrl-block">
-            <input type="range" id="rng-led" min="0" max="100" value="20" style="width:120px" />
-            <span id="lbl-led-val" class="mini-tag">20%</span>
+            <input type="range" id="rng-led" min="0" max="100" value="0" style="width:120px" />
+            <span id="lbl-led-val" class="mini-tag">0%</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Dialog 4: WebUSB OTA Firmware Upgrade -->
+    <div id="dlg-ota" class="modal hidden" role="dialog" aria-modal="true">
+      <div class="modal-header">
+        <span>固件在线升级 (WebUSB OTA)</span>
+        <button class="modal-close" title="关闭 (Esc)">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="ota-info-box">
+          <div class="ota-ver-row">
+            <span class="ctrl-label">设备当前版本</span>
+            <span id="ota-cur-ver" class="ota-ver-val">未连接</span>
+          </div>
+          <div class="ota-ver-row">
+            <span class="ctrl-label">线上最新版本</span>
+            <span id="ota-latest-ver" class="ota-ver-val">检查中…</span>
+          </div>
+          <div id="ota-notes" class="form-desc"></div>
+        </div>
+
+        <div id="ota-progress-wrap" class="ota-progress-wrap hidden">
+          <div class="ota-progress-track">
+            <div id="ota-progress-bar" class="ota-progress-bar" style="width: 0%"></div>
+          </div>
+          <div id="ota-status-text" class="form-desc">准备中…</div>
+        </div>
+
+        <div class="form-row">
+          <div>
+            <div class="form-title">从本站一键在线升级</div>
+            <div class="form-desc">自动切换至防变砖 Bootloader、校验 CRC32 并保留片内校准参数（约 1 秒）</div>
+          </div>
+          <button id="btn-ota-online" class="btn btn-primary" disabled>立即升级</button>
+        </div>
+
+        <div id="ota-picker-row" class="form-row hidden">
+          <div>
+            <div class="form-title">需要授权 Bootloader 设备</div>
+            <div class="form-desc">点击右侧按钮并在浏览器弹窗中选中「AmpCat Bootloader」即可继续写入</div>
+          </div>
+          <button id="btn-ota-pick" class="btn btn-primary">选择 Bootloader</button>
+        </div>
+
+        <div class="form-row">
+          <div>
+            <div class="form-title">本地固件文件刷入（离线 / 救砖）</div>
+            <div class="form-desc">手动选择编译好的 <code>ampcat_firmware.bin</code> 直接刷入设备</div>
+          </div>
+          <div>
+            <input type="file" id="inp-ota-file" accept=".bin" class="hidden" />
+            <button id="btn-ota-local" class="btn">选择 .bin…</button>
           </div>
         </div>
       </div>

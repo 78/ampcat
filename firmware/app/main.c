@@ -130,7 +130,7 @@ static volatile uint16_t s_ocp_delay_ms = 2u;
 static volatile uint32_t s_ocp_over_cnt = 0u;
 
 static uint32_t s_uart_baud     = 115200u;
-static uint8_t  s_led_bright    = 20u; /* gentle default: 20% (~1..6/255) */
+static uint8_t  s_led_bright    = 0u; /* quiet default: 0% (no light pollution; alerts still gently blink) */
 static uint8_t  s_led_override  = 0u;
 static uint8_t  s_led_man_r     = 0u;
 static uint8_t  s_led_man_g     = 0u;
@@ -1216,7 +1216,7 @@ static void handle_ctrl_cmd(const uint8_t *req, uint16_t req_len)
     usbhs_app_send_ep1(rsp, rsp_len);
 }
 
-/* ---------------- Gentle Auto Status LED ---------------- */
+/* ---------------- Tasteful Zero-Light-Pollution Status LED ---------------- */
 static void update_status_led(uint32_t now)
 {
     static uint32_t last_ms = 0u;
@@ -1229,33 +1229,35 @@ static void update_status_led(uint32_t now)
     if (s_led_override) {
         r = s_led_man_r; g = s_led_man_g; b = s_led_man_b;
     } else {
-        uint8_t max_br = (uint8_t)((s_led_bright * 18u) / 100u); /* 20% -> ~3/255, 100% -> 18/255 */
+        uint8_t max_br = (uint8_t)((s_led_bright * 12u) / 100u); /* 0% -> off, 100% -> 12/255 max */
         if (s_led_bright > 0u && max_br == 0u) max_br = 1u;
+        uint8_t alert_br = (max_br > 3u) ? max_br : 3u;
 
         if (s_ocp_tripped || s_attach_state == ATTACH_FAULT) {
-            /* Alert: gentle red blink */
-            r = ((now / 200u) & 1u) ? (uint8_t)(max_br * 2u) : 0u;
+            /* Critical safety alert: gentle dim red blink */
+            r = ((now / 200u) & 1u) ? (uint8_t)(alert_br + 1u) : 0u;
         } else if (s_attach_state == ATTACH_CATTAIL && s_vout_mode == VOUT_OFF) {
             /* Cat-Tail waiting voltage pick: gentle amber double-blink */
-            uint32_t p = (now / 150u) % 8u;
+            uint32_t p = (now / 150u) % 10u;
             if (p == 0u || p == 2u) {
-                r = (uint8_t)(max_br + 1u);
-                g = max_br;
+                r = alert_br;
+                g = (uint8_t)(alert_br - 1u);
             }
-        } else if (s_vout_mode == VOUT_OFF) {
-            /* Cold-Socket standby: gentle dim blue */
-            b = max_br;
-        } else {
-            /* Active power: color reflects load magnitude! */
-            int32_t i = s_latest_i_100na;
-            if (i < 10000) { /* < 1 mA deep sleep: dim cyan */
-                g = max_br;
+        } else if (max_br > 0u) {
+            /* Only illuminate during normal operation if user explicitly enabled brightness > 0% */
+            if (s_vout_mode == VOUT_OFF) {
                 b = max_br;
-            } else if (i < 5000000) { /* 1 mA .. 500 mA normal: dim emerald green */
-                g = max_br;
-            } else { /* >= 500 mA heavy load: dim warm orange */
-                r = (uint8_t)(max_br + 1u);
-                g = (uint8_t)(max_br / 2u);
+            } else {
+                int32_t i = s_latest_i_100na;
+                if (i < 10000) {
+                    g = max_br;
+                    b = max_br;
+                } else if (i < 5000000) {
+                    g = max_br;
+                } else {
+                    r = (uint8_t)(max_br + 1u);
+                    g = (uint8_t)(max_br / 2u);
+                }
             }
         }
     }

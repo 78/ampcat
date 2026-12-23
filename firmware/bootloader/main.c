@@ -50,7 +50,7 @@ static void board_safe_gpio_init(void)
 
     /* Ensure all power switches OFF and data mux Hi-Z BEFORE enabling outputs */
     GPIO_ResetBits(GPIOB, GPIO_Pin_10 | GPIO_Pin_11 | GPIO_Pin_12 |
-                          GPIO_Pin_13 | GPIO_Pin_14 | GPIO_Pin_15);
+                          GPIO_Pin_13 | GPIO_Pin_14);
     GPIO_ResetBits(GPIOC, GPIO_Pin_8);
     GPIO_SetBits(GPIOD, GPIO_Pin_2); /* USB_OE_N = 1 -> FSUSB42UMX Hi-Z */
 
@@ -59,7 +59,7 @@ static void board_safe_gpio_init(void)
     gpio.GPIO_Mode  = GPIO_Mode_Out_PP;
 
     gpio.GPIO_Pin = GPIO_Pin_10 | GPIO_Pin_11 | GPIO_Pin_12 |
-                    GPIO_Pin_13 | GPIO_Pin_14 | GPIO_Pin_15;
+                    GPIO_Pin_13 | GPIO_Pin_14;
     GPIO_Init(GPIOB, &gpio);
 
     gpio.GPIO_Pin = GPIO_Pin_8;
@@ -69,36 +69,60 @@ static void board_safe_gpio_init(void)
     GPIO_Init(GPIOD, &gpio);
 }
 
-static inline void delay_cycles(uint32_t n)
+/* Hardware SPI2 3.0 MHz WS2812B-2020-V6 driver on PB15 (exact timing, zero glare) */
+static void ws2812_spi2_init(void)
 {
-    while (n--) {
-        __asm volatile ("nop");
+    RCC_APB1PeriphClockCmd(RCC_APB1Periph_SPI2, ENABLE);
+
+    GPIO_InitTypeDef gpio = {0};
+    gpio.GPIO_Pin   = GPIO_Pin_15;
+    gpio.GPIO_Speed = GPIO_Speed_50MHz;
+    gpio.GPIO_Mode  = GPIO_Mode_AF_PP;
+    GPIO_Init(GPIOB, &gpio);
+
+    SPI_InitTypeDef spi = {0};
+    spi.SPI_Direction         = SPI_Direction_1Line_Tx;
+    spi.SPI_Mode              = SPI_Mode_Master;
+    spi.SPI_DataSize          = SPI_DataSize_8b;
+    spi.SPI_CPOL              = SPI_CPOL_Low;
+    spi.SPI_CPHA              = SPI_CPHA_1Edge;
+    spi.SPI_NSS               = SPI_NSS_Soft;
+    spi.SPI_BaudRatePrescaler = SPI_BaudRatePrescaler_16; /* 48 MHz / 16 = 3.0 MHz */
+    spi.SPI_FirstBit          = SPI_FirstBit_MSB;
+    spi.SPI_CRCPolynomial     = 7;
+    SPI_Init(SPI2, &spi);
+    SPI_Cmd(SPI2, ENABLE);
+}
+
+static void spi2_tx_byte(uint8_t b)
+{
+    while (SPI_I2S_GetFlagStatus(SPI2, SPI_I2S_FLAG_TXE) == RESET) {
+    }
+    SPI_I2S_SendData(SPI2, b);
+}
+
+static void ws2812_send_byte(uint8_t val)
+{
+    for (int shift = 6; shift >= 0; shift -= 2) {
+        uint8_t nib1 = ((val >> (shift + 1)) & 1u) ? 0x0Cu : 0x08u;
+        uint8_t nib0 = ((val >> shift) & 1u) ? 0x0Cu : 0x08u;
+        spi2_tx_byte((uint8_t)((nib1 << 4) | nib0));
     }
 }
 
-/* Bit-bang 1x WS2812B-2020-V6 on PB15 (GRB order) at 96 MHz.
- * Disables interrupts for only ~30 us while shifting 24 bits.
- */
 static void ws2812_set_rgb(uint8_t r, uint8_t g, uint8_t b)
 {
-    uint32_t grb = ((uint32_t)g << 16) | ((uint32_t)r << 8) | (uint32_t)b;
-
-    __disable_irq();
-    for (int i = 23; i >= 0; i--) {
-        GPIOB->BSHR = GPIO_Pin_15;
-        if (grb & (1u << i)) {
-            /* T1H ~ 0.75 us, T1L ~ 0.50 us */
-            delay_cycles(16);
-            GPIOB->BCR = GPIO_Pin_15;
-            delay_cycles(10);
-        } else {
-            /* T0H ~ 0.35 us, T0L ~ 0.85 us */
-            delay_cycles(7);
-            GPIOB->BCR = GPIO_Pin_15;
-            delay_cycles(19);
-        }
+    for (int i = 0; i < 120; i++) {
+        spi2_tx_byte(0x00);
     }
-    __enable_irq();
+    ws2812_send_byte(g);
+    ws2812_send_byte(r);
+    ws2812_send_byte(b);
+    for (int i = 0; i < 120; i++) {
+        spi2_tx_byte(0x00);
+    }
+    while (SPI_I2S_GetFlagStatus(SPI2, SPI_I2S_FLAG_BSY) == SET) {
+    }
 }
 
 /* ---------------- Standard IEEE CRC32 ---------------- */
@@ -140,6 +164,8 @@ static uint8_t app_is_valid(ampcat_app_meta_t *out_meta)
 static void jump_to_app(void)
 {
     ws2812_set_rgb(0, 0, 0);
+    SPI_Cmd(SPI2, DISABLE);
+    RCC_APB1PeriphClockCmd(RCC_APB1Periph_SPI2, DISABLE);
     usbhs_bl_deinit();
     delay_ms(20);
 
@@ -480,6 +506,8 @@ void HardFault_Handler(void)
 int main(void)
 {
     board_safe_gpio_init();
+    ws2812_spi2_init();
+    ws2812_set_rgb(0, 0, 0);
     systick_init();
     page_cache_reset();
 
@@ -549,24 +577,20 @@ int main(void)
             jump_to_app();
         }
 
-        /* 3. Gentle WS2812 status LED update (~25 Hz) */
-        if ((now - last_led_ms) >= 40u) {
+        /* 3. Tasteful zero-light-pollution WS2812 status LED (~16 Hz) */
+        if ((now - last_led_ms) >= 60u) {
             last_led_ms = now;
-            if ((now - s_activity_ms) < 120u && (s_stay_reason & BL_STAY_HOST)) {
-                /* Active USB flashing: dim green */
-                ws2812_set_rgb(0, 18, 4);
+            if ((now - s_activity_ms) < 250u && (s_stay_reason & BL_STAY_HOST)) {
+                /* Actively erasing/writing OTA firmware: gentle dim green fast blink (~8 Hz) */
+                uint8_t on = (uint8_t)(((now / 60u) & 1u) ? 3u : 0u);
+                ws2812_set_rgb(0, on, 0);
+            } else if (s_stay_reason == 0u) {
+                /* Normal 2.0 s power-on window: keep LED OFF (zero boot flash / glare) */
+                ws2812_set_rgb(0, 0, 0);
             } else {
-                /* Triangle breathing wave (0..16) */
-                uint32_t phase = (now / 40u) % 32u;
-                uint8_t br = (uint8_t)(phase < 16u ? phase : (32u - phase));
-                if (br < 2u) br = 2u;
-                if (g_usb_configured) {
-                    /* Enumerated & ready: dim cyan */
-                    ws2812_set_rgb(0, br, (uint8_t)(br + 4u));
-                } else {
-                    /* Waiting for USB enumeration: dim purple */
-                    ws2812_set_rgb(br, 0, (uint8_t)(br + 4u));
-                }
+                /* Staying in Bootloader (waiting for host / recovery): brief dim blue heartbeat */
+                uint8_t on = ((now % 1200u) < 120u) ? 2u : 0u;
+                ws2812_set_rgb(0, 0, on);
             }
         }
     }

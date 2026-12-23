@@ -19,19 +19,19 @@ import {
 } from './protocol';
 
 /* Minimal WebUSB ambient types so tsc works without external @types packages */
-interface USBDeviceFilter {
+export interface USBDeviceFilter {
   vendorId?: number;
   productId?: number;
 }
-interface USBInTransferResult {
+export interface USBInTransferResult {
   data?: DataView;
   status: 'ok' | 'stall' | 'babble';
 }
-interface USBOutTransferResult {
+export interface USBOutTransferResult {
   bytesWritten: number;
   status: 'ok' | 'stall';
 }
-interface USBDevice {
+export interface USBDevice {
   vendorId: number;
   productId: number;
   deviceVersionMajor?: number;
@@ -277,6 +277,25 @@ export class AmpCatWebUSB {
   public async sendUartTx(text: string): Promise<void> {
     const bytes = new TextEncoder().encode(text);
     await this.sendCommand(CMD.UART_TX_DATA, bytes);
+  }
+
+  public setAutoReconnect(enabled: boolean): void {
+    this.manualDisconnect = !enabled;
+  }
+
+  public async enterBootloader(): Promise<void> {
+    this.manualDisconnect = true;
+    try {
+      await this.setStream(0);
+    } catch {
+      // ignore
+    }
+    try {
+      await this.sendCommand(CMD.ENTER_BOOTLOADER);
+    } catch {
+      // MCU resets immediately upon acking ENTER_BOOTLOADER
+    }
+    await this.disconnect();
   }
 
   public async getBlackbox(): Promise<BlackboxEntry[]> {
