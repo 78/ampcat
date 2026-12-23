@@ -166,7 +166,6 @@ function highlightSpanButton(sec: number): void {
 function syncUiFromInfo(info: DeviceInfo): void {
   lastInfo = info;
   $('conn-meta').textContent = `v${info.fwVersion} · ${info.usbHs ? '480M' : '12M'}`;
-  $('lbl-vdda').textContent = `VDDA ${info.vddaV.toFixed(2)}V`;
   updateAttachBadge(info.attachState);
 
   document.querySelectorAll<HTMLButtonElement>('.pwr-btn').forEach((b) => {
