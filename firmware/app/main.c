@@ -498,9 +498,11 @@ static uint8_t apply_power(uint8_t mode)
 #define ADC_CH_COUNT     6u
 
 static volatile uint16_t s_adc_dma_buf[2][ADC_HALF_FRAMES][ADC_CH_COUNT];
-static volatile uint8_t  s_range_blanking = 0u;
-static volatile uint16_t s_downrange_cnt  = 0u;
-static volatile int32_t  s_hold_i_100na   = 0;
+static volatile uint8_t  s_range_blanking  = 0u;
+static volatile uint8_t  s_blank_downrange = 0u;
+static volatile uint16_t s_downrange_cnt   = 0u;
+static volatile int32_t  s_hold_i_100na    = 0;
+static float             s_vbias_adc       = 0.0f;
 
 static void adc_dma_tim3_init(void)
 {
@@ -589,23 +591,64 @@ static inline uint16_t adc_apply_cal(uint16_t raw)
     return (uint16_t)v;
 }
 
+static inline int32_t decode_frame_i_100na(uint8_t block_rng, uint16_t r_low, uint16_t r_mid,
+                                           uint16_t r_high, float vbias_adc, float mv_per_lsb,
+                                           uint8_t *used_rng)
+{
+    /* Series shunt topology: R1(20mR) is always in series; R2(1R) is in series in uA & mA ranges.
+     * If a lower channel clips (>3850) mid-block before PMOS switching, seamlessly read the next higher shunt. */
+    if (block_rng == RANGE_UA) {
+        if (r_low < 3850u) {
+            *used_rng = RANGE_UA;
+            float d_mv = ((float)r_low - vbias_adc) * mv_per_lsb - s_cal.zero_low_mv;
+            return (int32_t)(d_mv * 2.0f * s_cal.gain_low);
+        }
+        if (r_mid < 3850u) {
+            *used_rng = RANGE_MA;
+            float d_mv = ((float)r_mid - vbias_adc) * mv_per_lsb - s_cal.zero_mid_mv;
+            return (int32_t)(d_mv * 200.0f * s_cal.gain_mid);
+        }
+        *used_rng = RANGE_A;
+        float d_mv = ((float)r_high - vbias_adc) * mv_per_lsb - s_cal.zero_high_mv;
+        return (int32_t)(d_mv * 10000.0f * s_cal.gain_high);
+    } else if (block_rng == RANGE_MA) {
+        if (r_mid < 3850u) {
+            *used_rng = RANGE_MA;
+            float d_mv = ((float)r_mid - vbias_adc) * mv_per_lsb - s_cal.zero_mid_mv;
+            return (int32_t)(d_mv * 200.0f * s_cal.gain_mid);
+        }
+        *used_rng = RANGE_A;
+        float d_mv = ((float)r_high - vbias_adc) * mv_per_lsb - s_cal.zero_high_mv;
+        return (int32_t)(d_mv * 10000.0f * s_cal.gain_high);
+    } else {
+        *used_rng = RANGE_A;
+        float d_mv = ((float)r_high - vbias_adc) * mv_per_lsb - s_cal.zero_high_mv;
+        return (int32_t)(d_mv * 10000.0f * s_cal.gain_high);
+    }
+}
+
 static void process_adc_half(const volatile uint16_t frames[ADC_HALF_FRAMES][ADC_CH_COUNT])
 {
     /* Compute average VREF & VBIAS for this 1 ms block to reduce reference noise */
-    uint32_t sum_vref = 0u;
     uint32_t sum_ch[6] = {0};
     for (uint8_t i = 0; i < ADC_HALF_FRAMES; i++) {
         for (uint8_t c = 0; c < 6; c++) {
             sum_ch[c] += adc_apply_cal(frames[i][c]);
         }
     }
-    sum_vref = sum_ch[4];
 
-    float avg_vref = (float)sum_vref * (1.0f / (float)ADC_HALF_FRAMES);
+    float avg_vref  = (float)sum_ch[4] * (1.0f / (float)ADC_HALF_FRAMES);
+    float avg_vbias = (float)sum_ch[5] * (1.0f / (float)ADC_HALF_FRAMES);
     if (avg_vref > 1500.0f) {
         float new_vdda = (3.000f * 4095.0f) / avg_vref;
         s_vdda_v = s_vdda_v * 0.9f + new_vdda * 0.1f;
     }
+    if (s_vbias_adc < 1.0f) {
+        s_vbias_adc = avg_vbias;
+    } else {
+        s_vbias_adc = s_vbias_adc * 0.9f + avg_vbias * 0.1f;
+    }
+    float vbias_adc  = s_vbias_adc;
     float mv_per_lsb = (s_vdda_v * 1000.0f) / 4095.0f;
     s_vdda_mv = (uint16_t)(s_vdda_v * 1000.0f + 0.5f);
 
@@ -622,64 +665,85 @@ static void process_adc_half(const volatile uint16_t frames[ADC_HALF_FRAMES][ADC
     uint32_t ocp_delay_ticks  = (uint32_t)s_ocp_delay_ms * 10u; /* 100 us ticks */
     if (ocp_delay_ticks < 2u) ocp_delay_ticks = 2u;
 
-    for (uint8_t i = 0; i < ADC_HALF_FRAMES; i++) {
-        uint16_t r_low   = adc_apply_cal(frames[i][0]);
-        uint16_t r_mid   = adc_apply_cal(frames[i][1]);
-        uint16_t r_high  = adc_apply_cal(frames[i][2]);
-        uint16_t r_vbias = adc_apply_cal(frames[i][5]);
+    /* All 10 frames in this DMA half-buffer were captured under block_rng */
+    uint8_t block_rng = s_range_mode;
+    uint8_t next_rng  = block_rng;
+    uint8_t upranged  = 0u;
 
-        uint8_t rng = s_range_mode;
+    /* If hardware switched range at the end of the previous block, blank the first blank_n frames
+     * (covering PMOS switch + INA186A2 + 330R/100nF settling) using the settled frame inside this block. */
+    uint8_t blank_n = s_range_blanking;
+    uint8_t blank_down = s_blank_downrange;
+    int32_t prev_hold  = s_hold_i_100na;
+    int32_t settled_i  = prev_hold;
+    if (blank_n > 0u) {
+        if (blank_n >= ADC_HALF_FRAMES) {
+            s_range_blanking = (uint8_t)(blank_n - ADC_HALF_FRAMES);
+            blank_n = ADC_HALF_FRAMES;
+        } else {
+            s_range_blanking = 0u;
+            uint8_t dummy_rng;
+            settled_i = decode_frame_i_100na(
+                block_rng,
+                adc_apply_cal(frames[blank_n][0]),
+                adc_apply_cal(frames[blank_n][1]),
+                adc_apply_cal(frames[blank_n][2]),
+                vbias_adc, mv_per_lsb, &dummy_rng
+            );
+        }
+    }
+
+    for (uint8_t i = 0; i < ADC_HALF_FRAMES; i++) {
+        uint16_t r_low  = adc_apply_cal(frames[i][0]);
+        uint16_t r_mid  = adc_apply_cal(frames[i][1]);
+        uint16_t r_high = adc_apply_cal(frames[i][2]);
+
+        uint8_t used_rng = block_rng;
         int32_t i_100na;
 
-        if (s_range_blanking > 0u) {
-            s_range_blanking--;
-            i_100na = s_hold_i_100na;
-        } else {
-            if (rng == RANGE_UA) {
-                float d_mv = ((float)((int32_t)r_low - (int32_t)r_vbias)) * mv_per_lsb - s_cal.zero_low_mv;
-                i_100na = (int32_t)(d_mv * 2.0f * s_cal.gain_low);
-            } else if (rng == RANGE_MA) {
-                float d_mv = ((float)((int32_t)r_mid - (int32_t)r_vbias)) * mv_per_lsb - s_cal.zero_mid_mv;
-                i_100na = (int32_t)(d_mv * 200.0f * s_cal.gain_mid);
+        if (i < blank_n) {
+            if (blank_down) {
+                /* Downranging to higher resolution: replace switching transient with settled fine reading */
+                i_100na = settled_i;
             } else {
-                float d_mv = ((float)((int32_t)r_high - (int32_t)r_vbias)) * mv_per_lsb - s_cal.zero_high_mv;
-                i_100na = (int32_t)(d_mv * 10000.0f * s_cal.gain_high);
+                /* Upranging: smoothly bridge pre-switch to post-switch settled reading */
+                i_100na = prev_hold + (int32_t)(((int64_t)(settled_i - prev_hold) * (int64_t)(i + 1u))
+                                                / (int64_t)(blank_n + 1u));
             }
+        } else {
+            i_100na = decode_frame_i_100na(block_rng, r_low, r_mid, r_high, vbias_adc, mv_per_lsb, &used_rng);
             s_hold_i_100na = i_100na;
 
-            /* Auto-ranging state machine (when not locked) */
-            if (s_range_lock == RANGE_AUTO) {
-                if (rng == RANGE_UA) {
-                    if (r_high > (uint16_t)(r_vbias + 55u)) {
-                        /* Sudden huge inrush -> jump directly to A range! */
-                        apply_range_hw(RANGE_A);
-                        s_range_blanking = 3u;
-                        s_downrange_cnt  = 0u;
+            /* Auto-ranging decision (applied ONCE at end of block so this block's past samples stay consistent) */
+            if (s_range_lock == RANGE_AUTO && !upranged) {
+                if (block_rng == RANGE_UA) {
+                    if (r_high > (uint16_t)(vbias_adc + 55.0f)) {
+                        next_rng = RANGE_A;
+                        upranged = 1u;
+                        s_downrange_cnt = 0u;
                     } else if (r_low > 3650u || i_100na > 5000) { /* > 500 uA */
-                        apply_range_hw(RANGE_MA);
-                        s_range_blanking = 3u;
-                        s_downrange_cnt  = 0u;
+                        next_rng = RANGE_MA;
+                        upranged = 1u;
+                        s_downrange_cnt = 0u;
                     }
-                } else if (rng == RANGE_MA) {
+                } else if (block_rng == RANGE_MA) {
                     if (r_mid > 3650u || i_100na > 500000) { /* > 50 mA */
-                        apply_range_hw(RANGE_A);
-                        s_range_blanking = 3u;
-                        s_downrange_cnt  = 0u;
+                        next_rng = RANGE_A;
+                        upranged = 1u;
+                        s_downrange_cnt = 0u;
                     } else if (i_100na < 3000) { /* < 300 uA */
-                        if (++s_downrange_cnt >= 100u) { /* 10 ms debounce */
-                            apply_range_hw(RANGE_UA);
-                            s_range_blanking = 3u;
-                            s_downrange_cnt  = 0u;
+                        if (++s_downrange_cnt >= 50u) { /* 5 ms debounce */
+                            next_rng = RANGE_UA;
+                            s_downrange_cnt = 0u;
                         }
                     } else {
                         s_downrange_cnt = 0u;
                     }
                 } else { /* RANGE_A */
-                    if (i_100na < 300000) { /* < 30 mA */
-                        if (++s_downrange_cnt >= 100u) { /* 10 ms debounce */
-                            apply_range_hw(RANGE_MA);
-                            s_range_blanking = 3u;
-                            s_downrange_cnt  = 0u;
+                    if (i_100na < 250000) { /* < 25 mA */
+                        if (++s_downrange_cnt >= 30u) { /* 3 ms debounce */
+                            next_rng = RANGE_MA;
+                            s_downrange_cnt = 0u;
                         }
                     } else {
                         s_downrange_cnt = 0u;
@@ -732,10 +796,10 @@ static void process_adc_half(const volatile uint16_t frames[ADC_HALF_FRAMES][ADC
 
         /* Real-time USB Stream push */
         if (s_stream_mode == STREAM_10KSPS) {
-            stream_push_point(i_100na, rng, vbus_mv, 10000u);
+            stream_push_point(i_100na, used_rng, vbus_mv, 10000u);
         } else if (s_stream_mode == STREAM_1KSPS) {
             s_decim_isum += i_100na;
-            if (rng > s_decim_rmax) s_decim_rmax = rng;
+            if (used_rng > s_decim_rmax) s_decim_rmax = used_rng;
             if (++s_decim_cnt >= 10u) {
                 stream_push_point((int32_t)(s_decim_isum / 10), s_decim_rmax, vbus_mv, 1000u);
                 s_decim_isum = 0;
@@ -743,6 +807,14 @@ static void process_adc_half(const volatile uint16_t frames[ADC_HALF_FRAMES][ADC
                 s_decim_rmax = 0u;
             }
         }
+    }
+
+    /* Apply hardware range switch AFTER decoding this block, blanking start of the NEXT block */
+    if (next_rng != block_rng) {
+        apply_range_hw(next_rng);
+        s_range_blanking  = 6u; /* 600 us covers PMOS switch + INA186A2 + 330R/100nF settling */
+        s_blank_downrange = (next_rng < block_rng) ? 1u : 0u;
+        s_downrange_cnt   = 0u;
     }
 }
 

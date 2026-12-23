@@ -34,6 +34,7 @@ interface USBOutTransferResult {
 interface USBDevice {
   vendorId: number;
   productId: number;
+  deviceVersionMajor?: number;
   productName?: string;
   serialNumber?: string;
   opened: boolean;
@@ -62,11 +63,19 @@ export class AmpCatWebUSB {
   private seq = 0;
   private cmdChain: Promise<unknown> = Promise.resolve();
   private streaming = false;
+  private manualDisconnect = false;
 
   public onStream?: (pkt: StreamPacket) => void;
   public onEvent?: (pkt: EventPacket) => void;
   public onDisconnect?: () => void;
   public onAutoConnect?: () => void;
+
+  private isAppDevice(d: USBDevice): boolean {
+    if (d.vendorId !== AMPCAT_VID || d.productId !== AMPCAT_PID) return false;
+    if (d.deviceVersionMajor !== undefined && d.deviceVersionMajor < 2) return false;
+    if (d.productName && d.productName.toLowerCase().includes('bootloader')) return false;
+    return true;
+  }
 
   constructor() {
     if (navigator.usb) {
@@ -78,7 +87,7 @@ export class AmpCatWebUSB {
         }
       });
       navigator.usb.addEventListener('connect', async (ev) => {
-        if (!this.device && ev.device.vendorId === AMPCAT_VID && ev.device.productId === AMPCAT_PID) {
+        if (!this.manualDisconnect && !this.device && this.isAppDevice(ev.device)) {
           try {
             await this.openDevice(ev.device);
             this.onAutoConnect?.();
@@ -101,7 +110,7 @@ export class AmpCatWebUSB {
   public async tryAutoReconnect(): Promise<boolean> {
     if (!navigator.usb) return false;
     const devices = await navigator.usb.getDevices();
-    const match = devices.find((d) => d.vendorId === AMPCAT_VID && d.productId === AMPCAT_PID);
+    const match = devices.find((d) => this.isAppDevice(d));
     if (!match) return false;
     await this.openDevice(match);
     return true;
@@ -111,9 +120,13 @@ export class AmpCatWebUSB {
     if (!navigator.usb) {
       throw new Error('当前浏览器不支持 WebUSB，请使用 Chrome 或 Edge 打开。');
     }
+    this.manualDisconnect = false;
     const dev = await navigator.usb.requestDevice({
       filters: [{ vendorId: AMPCAT_VID, productId: AMPCAT_PID }],
     });
+    if (!this.isAppDevice(dev)) {
+      throw new Error('当前设备处于 Bootloader 模式，请等待进入正式固件后再连接。');
+    }
     await this.openDevice(dev);
   }
 
@@ -128,6 +141,7 @@ export class AmpCatWebUSB {
   }
 
   public async disconnect(): Promise<void> {
+    this.manualDisconnect = true;
     this.streaming = false;
     const dev = this.device;
     this.device = null;
