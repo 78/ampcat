@@ -192,8 +192,8 @@ function updateAttachBadge(state: number): void {
     el.classList.add('badge-danger');
     el.textContent = '线缆异常锁死';
   }
-  /* Show 3.3V / 3.7V buttons ONLY when Cat-Tail probe is attached */
-  const showLowV = state === 2;
+  /* Show 3.3V / 3.7V whenever NOT a standard 5V USB-C device (works for Cat-Tail & plain DIY VBUS/GND cables) */
+  const showLowV = state === 0 || state === 2;
   document.querySelectorAll<HTMLButtonElement>('.cattail-only').forEach((b) => {
     b.classList.toggle('hidden', !showLowV);
   });
