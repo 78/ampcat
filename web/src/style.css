@@ -624,7 +624,7 @@ body {
 /* Stable Summary Metrics */
 .metrics-grid {
   display: grid;
-  grid-template-columns: 1.25fr 1fr 1fr 1fr;
+  grid-template-columns: 1.1fr 1.35fr 1fr 1fr 0.95fr;
   gap: 8px;
 }
 
@@ -633,6 +633,11 @@ body {
   border: 1px solid var(--border);
   border-radius: 10px;
   padding: 9px 13px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 5px;
+  min-width: 0;
 }
 
 .metric-primary {
@@ -645,6 +650,7 @@ body {
   display: flex;
   justify-content: space-between;
   align-items: center;
+  gap: 6px;
 }
 
 .mini-tag {
@@ -657,26 +663,18 @@ body {
 }
 
 .metric-value {
-  font-size: 25px;
+  font-size: 23px;
   font-weight: 600;
   color: var(--text-strong);
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  margin: 3px 0 2px;
+  line-height: 1.15;
   letter-spacing: -0.4px;
+  white-space: nowrap;
 }
 
 .metric-value-sm {
-  font-size: 20px;
-  margin: 5px 0 4px;
-}
-
-.metric-sub {
-  font-size: 11px;
-  color: var(--muted);
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  font-size: 19px;
+  line-height: 1.25;
 }
 
 /* Main Oscilloscope Area */

@@ -3,7 +3,6 @@ import {
   DeviceInfo,
   fmtChargeUah,
   fmtCurrent,
-  fmtEnergyUwh,
   fmtPowerMw,
   StreamPacket,
 } from './protocol';
@@ -171,10 +170,20 @@ function highlightSpanButton(sec: number): void {
     const bSec = Number(b.dataset.sec);
     b.classList.toggle('active', Math.abs(bSec - sec) < Math.max(0.2, sec * 0.05));
   });
-  $('lbl-window-span').textContent =
-    sec < 60
-      ? `${sec < 10 ? sec.toFixed(1).replace(/\.0$/, '') : Math.round(sec)}s`
-      : `${(sec / 60).toFixed(1).replace(/\.0$/, '')}m`;
+}
+
+function fmtDuration(sec: number, isSel: boolean): string {
+  if (sec < 1) {
+    const ms = sec * 1000;
+    return ms < 10 ? `${ms.toFixed(1)} ms` : `${Math.round(ms)} ms`;
+  }
+  if (sec < 60) {
+    return isSel ? `${sec.toFixed(sec < 10 ? 3 : 2)} s` : `${sec.toFixed(1)} s`;
+  }
+  const m = Math.floor(sec / 60);
+  const s = sec - m * 60;
+  if (isSel) return `${m}m ${s.toFixed(1).padStart(4, '0')}s`;
+  return `${m}m ${Math.round(s).toString().padStart(2, '0')}s`;
 }
 
 function syncUiFromInfo(info: DeviceInfo): void {
@@ -267,34 +276,28 @@ scope.onWindowStats = (win: WindowStats | null, sel: WindowStats | null) => {
   const active = sel ?? win;
   const isSel = sel !== null;
 
-  $('lbl-avg-title').textContent = isSel ? '框选区间平均电流' : '当前视野平均电流';
-  $('lbl-energy-title').textContent = isSel ? '框选累计电量' : '视野累计电量';
+  $('lbl-avg-title').textContent = isSel ? '框选平均电流' : '平均电流';
+  $('lbl-energy-title').textContent = isSel ? '框选累计电量' : '累计电量';
+  $('lbl-dt-title').textContent = isSel ? '框选时长' : '视野时长';
+  $('lbl-sel-esc').classList.toggle('hidden', !isSel);
 
   if (!active) {
     $('val-avg').textContent = '--';
     $('val-minmax').textContent = '-- / --';
     $('val-power').textContent = '--';
+    $('lbl-vbus').textContent = '-- V';
     $('val-charge').textContent = '--';
+    $('val-dt').textContent = '--';
     return;
   }
 
   $('val-avg').textContent = fmtCurrent(active.avgUa);
-  $('sub-avg').textContent = isSel
-    ? `框选时长 ${active.dtSec.toFixed(3)}s · 按 Esc 取消框选`
-    : `统计范围 ${active.dtSec.toFixed(1)}s (${active.count.toLocaleString()} 点)`;
-
   $('val-minmax').textContent = `${fmtCurrent(active.maxUa)} / ${fmtCurrent(active.baselineUa)}`;
-  const swingUa = Math.max(0, active.maxUa - active.baselineUa);
-  const crest = active.avgUa >= 1 ? `${(active.maxUa / active.avgUa).toFixed(1)}×` : '--';
-  $('sub-minmax').textContent = `去波峰波谷均值 · 峰谷差 ${fmtCurrent(swingUa)} · 峰均比 ${crest}`;
   $('range-pill').textContent = active.lastRange === 0 ? 'µA 档' : active.lastRange === 1 ? 'mA 档' : 'A 档';
-
   $('val-power').textContent = fmtPowerMw(active.avgMw);
-  $('sub-power').textContent = `平均总线电压 ${active.avgV.toFixed(3)} V`;
-
+  $('lbl-vbus').textContent = `${active.avgV.toFixed(2)} V`;
   $('val-charge').textContent = fmtChargeUah(active.chargeUah);
-  $('lbl-dt').textContent = `${active.dtSec.toFixed(active.dtSec < 10 ? 2 : 1)}s`;
-  $('sub-charge').textContent = `能量 ${fmtEnergyUwh(active.energyUwh)} · 估算1h≈${fmtChargeUah(active.avgUa)}`;
+  $('val-dt').textContent = fmtDuration(active.dtSec, isSel);
 
   const totalSec = (scope.getTotalSamples() / scope.getSampleRate()).toFixed(0);
   $('scope-stats').textContent = `已缓存 ${totalSec}s · ${droppedPkts > 0 ? `丢包 ${droppedPkts} · ` : ''}1–7切视野 · Shift框选`;
