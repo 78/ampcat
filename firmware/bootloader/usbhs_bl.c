@@ -5,6 +5,7 @@
 
 #define USBHS_EP0_SIZE      64u
 #define USBHS_EP2_SIZE      64u
+#define BL_VENDOR_MSOS20    0x20u
 
 typedef struct __attribute__((packed)) {
     uint8_t  bRequestType;
@@ -30,22 +31,40 @@ static volatile uint8_t  s_dev_addr      = 0u;
 static volatile uint8_t  s_dev_cfg       = 0u;
 static const uint8_t    *s_descr_ptr     = NULL;
 
-/* Device Descriptor: VID 0x4348, PID 0x55E0 (matches 99-wch-link.rules) */
+/* Device Descriptor: VID 0x4348, PID 0x55E0 (USB 2.10 for BOS / MS OS 2.0 WinUSB) */
 static const uint8_t k_dev_descr[18] = {
     18,                         /* bLength */
     USB_DESCR_TYP_DEVICE,       /* bDescriptorType */
-    0x00, 0x02,                 /* bcdUSB 2.00 */
+    0x10, 0x02,                 /* bcdUSB 2.10 (enables BOS) */
     0xFF,                       /* bDeviceClass: Vendor Specific */
     0x00,                       /* bDeviceSubClass */
     0x00,                       /* bDeviceProtocol */
     USBHS_EP0_SIZE,             /* bMaxPacketSize0 */
     0x48, 0x43,                 /* idVendor  = 0x4348 */
     0xE0, 0x55,                 /* idProduct = 0x55E0 */
-    0x00, 0x01,                 /* bcdDevice = 1.00 */
+    0x01, 0x01,                 /* bcdDevice = 1.01 */
     1,                          /* iManufacturer */
     2,                          /* iProduct */
     3,                          /* iSerialNumber */
     1                           /* bNumConfigurations */
+};
+
+/* MS OS 2.0 Descriptor Set: auto-bind WINUSB on Windows 8.1+ for zero-driver WebUSB OTA */
+static const uint8_t k_msos20_descr[30] = {
+    0x0A, 0x00, 0x00, 0x00, 0x00, 0x00, 0x03, 0x06, 0x1E, 0x00,
+    0x14, 0x00, 0x03, 0x00, 'W','I','N','U','S','B',0,0, 0,0,0,0,0,0,0,0
+};
+
+/* BOS Descriptor: MS OS 2.0 Platform Capability */
+static const uint8_t k_bos_descr[33] = {
+    5, USB_DESCR_TYP_BOS, 33, 0, 1,
+    28, 0x10, 0x05, 0x00,
+    0xDF, 0x60, 0xDD, 0xD8, 0x89, 0x45, 0xC7, 0x4C,
+    0x9C, 0xD2, 0x65, 0x9D, 0x9E, 0x64, 0x8A, 0x9F,
+    0x00, 0x00, 0x03, 0x06,
+    sizeof(k_msos20_descr), 0,
+    BL_VENDOR_MSOS20,
+    0x00
 };
 
 /* Configuration Descriptor: 1 Interface, EP2 IN (0x82) & EP2 OUT (0x02), Bulk 64B */
@@ -296,7 +315,21 @@ void USBHS_IRQHandler(void)
         uint16_t len = 0u;
         uint8_t  err = 0u;
 
-        if ((req_type & USB_REQ_TYP_MASK) != USB_REQ_TYP_STANDARD) {
+        if ((req_type & USB_REQ_TYP_MASK) == USB_REQ_TYP_VENDOR) {
+            if (bReq == BL_VENDOR_MSOS20 && wIndex == 0x0007u) {
+                s_descr_ptr = k_msos20_descr;
+                len = sizeof(k_msos20_descr);
+                if (s_setup_len > len) {
+                    s_setup_len = len;
+                }
+                len = (s_setup_len >= USBHS_EP0_SIZE) ? USBHS_EP0_SIZE : s_setup_len;
+                memcpy(s_ep0_buf, s_descr_ptr, len);
+                s_descr_ptr += len;
+                s_setup_len -= len;
+            } else {
+                err = 1u;
+            }
+        } else if ((req_type & USB_REQ_TYP_MASK) != USB_REQ_TYP_STANDARD) {
             err = 1u;
         } else {
             switch (bReq) {
@@ -309,6 +342,10 @@ void USBHS_IRQHandler(void)
                 case USB_DESCR_TYP_CONFIG:
                     s_descr_ptr = k_cfg_descr;
                     len = sizeof(k_cfg_descr);
+                    break;
+                case USB_DESCR_TYP_BOS:
+                    s_descr_ptr = k_bos_descr;
+                    len = sizeof(k_bos_descr);
                     break;
                 case USB_DESCR_TYP_STRING:
                     switch (wValue & 0xFFu) {

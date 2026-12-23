@@ -9,7 +9,7 @@
  *   0x0801EC00 .. 0x0801EFFF : 1 KB   App metadata descriptor (256-byte page at 0x0801EC00)
  *   0x0801F000 .. 0x0801FFFF : 4 KB   Calibration & persistent config (untouched by OTA)
  */
-#define AMPCAT_BL_VERSION       0x0100u
+#define AMPCAT_BL_VERSION       0x0101u
 #define AMPCAT_FLASH_BASE       0x08000000u
 #define AMPCAT_APP_EXEC_ADDR    0x00004000u
 #define AMPCAT_APP_FLASH_ADDR   0x08004000u
