@@ -267,7 +267,9 @@ scope.onWindowStats = (win: WindowStats | null, sel: WindowStats | null) => {
     : `统计范围 ${active.dtSec.toFixed(1)}s (${active.count.toLocaleString()} 点)`;
 
   $('val-minmax').textContent = `${fmtCurrent(active.maxUa)} / ${fmtCurrent(active.minUa)}`;
-  $('sub-minmax').textContent = `波峰 ${fmtCurrent(active.maxUa)} · 底流 ${fmtCurrent(active.minUa)}`;
+  const swingUa = Math.max(0, active.maxUa - active.minUa);
+  const crest = active.avgUa >= 1 ? `${(active.maxUa / active.avgUa).toFixed(1)}×` : '--';
+  $('sub-minmax').textContent = `波动幅度 ${fmtCurrent(swingUa)} · 峰均比 ${crest}`;
   $('range-pill').textContent = active.lastRange === 0 ? 'µA 档' : active.lastRange === 1 ? 'mA 档' : 'A 档';
 
   $('val-power').textContent = fmtPowerMw(active.avgMw);
