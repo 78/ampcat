@@ -1,0 +1,15 @@
+import numpy as np,base64,io
+from PIL import Image
+t=np.fromfile('tri',dtype='f4').reshape(-1,21)
+pts=t[:,:9].reshape(-1,3)
+ns=t[:,9:18].reshape(-1,3)
+c=np.array([[203,208,216],[180,185,190],[197,199,202],[25,78,71],[35,38,44],[224,224,216],[83,88,95],[187,232,246],[230,174,75],[169,175,179],[191,142,91],[116,244,252],[116,169,180]])
+x=np.hstack((pts*800,ns*30000,c[t[:,18].astype(int)].repeat(3,axis=0),t[:,18:].repeat(3,axis=0))).round().astype('<i2')
+assert np.max(abs(pts))<40.9 and np.isfinite(t).all()
+encode=lambda b:base64.b64encode(b).decode()
+s=open('page').read()
+f=io.BytesIO();Image.open('print.png').resize((2030,725),Image.Resampling.LANCZOS).save(f,format='PNG')
+h=io.BytesIO();Image.open('out/01-Exterior.png').resize((1050,695)).save(h,format='JPEG',quality=90)
+s=s.replace('__MESH__',encode(x.tobytes())).replace('__ART__',encode(f.getvalue())).replace('__FALL__',encode(h.getvalue()))
+open('out/AmpCat-3D.html','w').write(s)
+open('check.js','w').write(s.split('<script>')[1].split('</script>')[0])

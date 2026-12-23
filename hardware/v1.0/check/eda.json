@@ -1,0 +1,113 @@
+{
+  "recheck": {
+    "fills": 4,
+    "drc": {
+      "state": "passed",
+      "totalCount": 0,
+      "failedItems": 0,
+      "violations": [],
+      "checkedAt": 1797201114949
+    },
+    "rat": {
+      "items": [],
+      "hasMore": false,
+      "total": 0
+    }
+  },
+  "reopen": {
+    "drc": {
+      "state": "passed",
+      "totalCount": 0,
+      "failedItems": 0,
+      "violations": [],
+      "checkedAt": 1797201130291
+    },
+    "rat": {
+      "items": [],
+      "hasMore": false,
+      "total": 0
+    }
+  },
+  "validAfter": {
+    "ok": true,
+    "summary": {
+      "error": 0,
+      "warning": 0,
+      "info": 1,
+      "byCode": {
+        "REF_UNVERIFIABLE": 1
+      }
+    },
+    "problems": [
+      {
+        "severity": "info",
+        "code": "REF_UNVERIFIABLE",
+        "message": "META.board=\"e780ae352507fe6f\" 指向工程内另一份文档；本文件不含该文档，无法校验",
+        "field": "board",
+        "value": "e780ae352507fe6f",
+        "docIndex": 110,
+        "docUuid": "cf2fe32163f2dd0d",
+        "docType": "PCB",
+        "recordIndex": 3685,
+        "fileLine": 3686,
+        "offset": 1099793,
+        "type": "META",
+        "id": "META"
+      }
+    ]
+  },
+  "validSch": {
+    "ok": true,
+    "summary": {
+      "error": 0,
+      "warning": 1,
+      "info": 1,
+      "byCode": {
+        "COMPANION_MISSING": 1,
+        "REF_UNVERIFIABLE": 1
+      }
+    },
+    "problems": [
+      {
+        "severity": "warning",
+        "code": "COMPANION_MISSING",
+        "message": "SCH_PAGE 文档段缺少 CANVAS",
+        "hint": "生成的格式应包含 DOCHEAD → CANVAS → 其他图元；缺 CANVAS 时编辑器使用缺省画布配置。",
+        "docIndex": 128,
+        "docUuid": "1ed75a87f40b018c",
+        "docType": "SCH_PAGE"
+      },
+      {
+        "severity": "info",
+        "code": "REF_UNVERIFIABLE",
+        "message": "META.schematic=\"5a1d0eabbfc65a7c\" 指向工程内另一份文档；本文件不含该文档，无法校验",
+        "field": "schematic",
+        "value": "5a1d0eabbfc65a7c",
+        "docIndex": 128,
+        "docUuid": "1ed75a87f40b018c",
+        "docType": "SCH_PAGE",
+        "recordIndex": 4023,
+        "fileLine": 4024,
+        "offset": 1200824,
+        "type": "META",
+        "id": "META"
+      }
+    ]
+  },
+  "matches_H": {
+    "parts": 106,
+    "pins": 392
+  },
+  "sch": [
+    [
+      "warn",
+      "ATTRMATCHCODE",
+      10
+    ],
+    [
+      "warn",
+      "CHECKFLOATPIN",
+      6
+    ]
+  ]
+}

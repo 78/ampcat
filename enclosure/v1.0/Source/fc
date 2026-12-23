@@ -1,0 +1,6 @@
+#!/bin/sh
+export FC=/Applications/FreeCAD.app/Contents/Resources
+export PYTHONPATH=$FC/lib
+export HOME="$PWD"
+export OPENBLAS_NUM_THREADS=1
+exec $FC/bin/python "$@"

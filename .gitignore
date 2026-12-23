@@ -1,0 +1,17 @@
+.DS_Store
+__pycache__/
+*.pyc
+*.blend[0-9]*
+
+# 可重新生成的打标预览
+/tmp/laser/review.svg
+/tmp/laser/preview.png
+/tmp/pdfs/ac4g-proof.png
+
+# 大型预览和交付包单独归档，保留 production 中的 Gerber ZIP
+/hardware/v*/3D/
+/hardware/v*/*.zip
+/enclosure/v*/0?-*.png
+/enclosure/v*/AmpCat-3D.html
+/enclosure/v*/*.zip
+/enclosure/v*/Reference/*-Assembly.step

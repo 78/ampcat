@@ -1,0 +1,5 @@
+Position	Panel_x	Panel_y	cut_start_x	cut_end_x	cut_Y	GTL_gap	GBL_gap	G1_gap	G2_gap	via_ring_gap	nearest_pad_gap	nearest_pad	NPTH_to_copper
+TL	34.1	42.0	30.62	37.58	41.5	0.38	0.38	0.38	0.38	0.38	0.38	U5_1	0.58
+TR	45.48	42.0	42.0	48.96	41.5	0.38	0.38	0.38	0.38	0.38	0.38	U3_1	0.58
+BL	25.9	28.0	22.42	29.38	28.5	0.38	0.38	0.38	0.38	0.38	0.4	C6_1	0.6
+BR	47.0	28.0	43.52	50.48	28.5	0.38	0.38	0.38	0.38	0.38	0.38	U6_3	0.59478

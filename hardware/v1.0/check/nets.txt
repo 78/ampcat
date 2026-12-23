@@ -1,0 +1,31 @@
+copper GTL 185 outside 0.0 closest to edge 0.20096
+copper G1 107 outside 0.0 closest to edge 0.295
+copper G2 106 outside 0.0 closest to edge 0.295
+copper GBL 156 outside 0.0 closest to edge 0.22
+drill 168 4 min hole edge gap 0.3003915316691274
+opens []
+shorts []
+nets 104
+gap GTL [(0.102543, 'GND', 'EN_LDO', ((27.5244, 39.943), (27.6205, 39.9787)))]
+gap G1 [(0.102641, 'GND', 'VBUS_SW', ((34.5519, 40.4186), (34.4794, 40.4912)))]
+gap G2 [(0.102647, 'OV_5V', 'EN_5V', ((23.6391, 40.1449), (23.7117, 40.0723)))]
+gap GBL [(0.10264, 'GND', 'MCU_OSC_IN', ((33.303, 31.9882), (33.4057, 31.9882)))]
+TP2_1 pad area 0.6399999999999955 paste area 0.0 soldermask opening area 0.6399999999999955
+TP3_1 pad area 0.6399999999999955 paste area 0.0 soldermask opening area 0.6399999999999955
+TP4_1 pad area 0.6399999999999955 paste area 0.0 soldermask opening area 0.6399999999999955
+TP5_1 pad area 0.6399999999999955 paste area 0.0 soldermask opening area 0.6399999999999955
+TP6_1 pad area 0.6399999999999955 paste area 0.0 soldermask opening area 0.6399999999999955
+outline (0.0, 0.0, 70.0, 70.0)
+BOM 101 40 True cpl-only set()
+BOM/CPL missing set() 101 101 40
+qty total 101
+cpl/probe disagreements []
+ep orient U2_25 ['R', 110.236, 110.236, 0, 0, 90] 2.7999944 2.7999944
+U2_25 copper-pad (29.977764999999998, 32.300165, 32.777755, 35.100154999999994) pasteCoverage 0.64 paste pieces Polygon
+ep orient Q2_9 ['R', 102.362, 78.74, 0, 0, 90] 2.5999947999999997 1.9999959999999999
+Q2_9 copper-pad (44.82067, 38.135434999999994, 46.82067, 40.735425) pasteCoverage 1.0 paste pieces Polygon
+ep orient U1_29 ['R', 110.236, 110.236, 0, 0, 0] 2.7999944 2.7999944
+U1_29 copper-pad (37.189105000000005, 31.988085, 39.989095, 34.788075) pasteCoverage 0.64 paste pieces Polygon
+ep orient Q1_9 ['R', 102.362, 78.74, 0, 0, 270] 2.5999947999999997 1.9999959999999999
+Q1_9 copper-pad (44.987, 37.885095, 46.987, 40.485085000000005) pasteCoverage 1.0 paste pieces Polygon
+Mask openings at via centers (top, bottom) Counter({(False, False): 168})

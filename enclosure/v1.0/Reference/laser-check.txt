@@ -1,0 +1,6 @@
+DXF AC1015 units 4
+Errors 0 fixes 0
+SVG/DXF difference (mm2) 4.249265496761303e-14
+All artwork to hole edge (mm) 0.5806340977923461
+Cat to hole edge (mm) 1.8360872978579192
+Top view ink bounds, mm from top left (J2 left) (2.8883, 3.1608, 38.4688, 12.5486)

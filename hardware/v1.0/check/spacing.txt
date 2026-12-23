@@ -1,0 +1,14 @@
+pads checked 392
+min. pad separation for different components (0.17988032798848413, 'T', 'R41_1', 'U2_18', 'HUB_PSELF', 'HUB_PSELF', 0.13989606293315957, 0.1879032255202537, 0)
+min. soldermask opening separation for different components 0.13989606293315957
+min. paste aperture separation for different components 0.17851000000000283
+below 0.13 mm 0
+GTS number of separate openings, min distance 220 0.139896
+shared in-package, same-net openings [['Q2_5', 'Q2_6', 'Q2_7', 'Q2_8', 'Q2_9'], ['J2_A1', 'J2_B12'], ['J2_A4', 'J2_B9'], ['J2_A9', 'J2_B4'], ['J2_A12', 'J2_B1']]
+GTP number of separate openings, min distance 211 0.17851
+shared in-package, same-net openings [['J2_A1', 'J2_B12'], ['J2_A4', 'J2_B9'], ['J2_A9', 'J2_B4'], ['J2_A12', 'J2_B1'], ['Q2_5', 'Q2_6', 'Q2_7', 'Q2_8', 'Q2_9']]
+GBS number of separate openings, min distance 172 0.13999
+shared in-package, same-net openings [['Q1_5', 'Q1_6', 'Q1_7', 'Q1_8', 'Q1_9']]
+GBP number of separate openings, min distance 160 0.17999
+shared in-package, same-net openings [['Q1_5', 'Q1_6', 'Q1_7', 'Q1_8', 'Q1_9']]
+pin map and separation pass

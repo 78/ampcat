@@ -1,0 +1,9 @@
+Pad-via nominal clearance (0.101391, 'C26.1', -536)
+Simplified component-to-component estimate (0.119996, 'U6', 'C28')
+4 contacts [('TP4', (19.27, 0.71)), ('TP5', (17.73, 0.71)), ('TP2', (16.19, 0.71)), ('TP3', (14.65, 0.71))]
+TP6 (4.12966, 6.04269, 0, 1)
+track/via total 1306 168
+holes 0.30039153166912685
+minimum segment length 0.004999999999999005
+exported traces 1306
+min centre to fixed led (24.4, 6.72, 0, 1)

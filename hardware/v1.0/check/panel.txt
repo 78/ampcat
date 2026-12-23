@@ -1,0 +1,18 @@
+Outer size (0.0, 0.0, 70.0, 70.0) closed cutouts 4 unit bounds (21.125, 28.5, 58.0, 41.5)
+Drill tools Counter({0.3: 168, 0.6: 20, 2.0: 4}) slots [(51.64914, 29.38017, 52.14911, 29.38017, 0.50002), (51.64914, 40.61982, 52.14911, 40.61982, 0.50002), (55.44895, 29.38017, 56.34892, 29.38017, 0.50002), (55.44895, 40.61982, 56.34892, 40.61982, 0.50002)]
+NPTH to routed contour, plated via wall, other NPTH wall 0.4101053384808135 0.6604309118535938 0.4
+J1 J2 nominal free space in process frame
+J1 2.261244126581646
+J2 2.2718494668441416
+BOM identical, CPL positions 101, translation (mm) 22.0 28.5 max rounding difference 0.0008499999999997954 sides Counter({'T': 55, 'B': 46})
+GTL NPTH to copper 0.58 route to copper 0.20096
+G1 NPTH to copper 0.58 route to copper 0.295
+G2 NPTH to copper 0.58 route to copper 0.295
+GBL NPTH to copper 0.58 route to copper 0.22
+GTS via ring gap 0.08139
+GBS via ring gap 0.08139
+GTP via ring gap 0.04824
+GBP via ring gap 0.10139
+Mark centers top & bottom [(12, 3.85), (58, 3.85), (58, 66.15), (18, 66.15)] 1mm copper, 2mm openings, no paste
+Retained pin 1 marks and no silkscreen overlap with solder mask openings.
+All tests completed

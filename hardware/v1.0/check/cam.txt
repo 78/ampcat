@@ -1,0 +1,11 @@
+GTO before, silk outside board / on openings (mm2) 15.42638 4.63907
+GTO after, edge gap / opening gap (mm) 0.22 0.15994 silk area (mm2) 13.6364
+GBO before, silk outside board / on openings (mm2) 0.14259 3.0788
+GBO after, edge gap / opening gap (mm) 0.36598 0.15994 silk area (mm2) 12.6178
+GTL drilled-out placeholder flashes removed 24
+GBL drilled-out placeholder flashes removed 24
+G1 drilled-out placeholder flashes removed 24
+G2 drilled-out placeholder flashes removed 24
+GTS drilled-out placeholder flashes removed 24
+GBS drilled-out placeholder flashes removed 24
+Only modified files ['Gerber_BottomLayer.GBL', 'Gerber_BottomSilkscreenLayer.GBO', 'Gerber_BottomSolderMaskLayer.GBS', 'Gerber_InnerLayer1.G1', 'Gerber_InnerLayer2.G2', 'Gerber_TopLayer.GTL', 'Gerber_TopSilkscreenLayer.GTO', 'Gerber_TopSolderMaskLayer.GTS']
