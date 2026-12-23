@@ -223,7 +223,7 @@ usb.onAutoConnect = () => void onConnected();
 usb.onStream = (pkt: StreamPacket) => {
   if (lastSeq !== null) {
     const diff = (pkt.seq - lastSeq) & 0xffff;
-    if (diff > 1) droppedPkts += diff - 1;
+    if (diff > 1 && diff < 32768) droppedPkts += diff - 1;
   }
   lastSeq = pkt.seq;
 
@@ -422,6 +422,8 @@ document.querySelectorAll<HTMLButtonElement>('.pwr-btn').forEach((btn) => {
 
 async function switchRate(mode: 1 | 2): Promise<void> {
   streamRateMode = mode;
+  lastSeq = null;
+  droppedPkts = 0;
   $('btn-rate-1k').classList.toggle('active', mode === 1);
   $('btn-rate-10k').classList.toggle('active', mode === 2);
   scope.setSampleRate(mode === 2 ? 10000 : 1000);

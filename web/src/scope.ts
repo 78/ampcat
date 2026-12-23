@@ -757,6 +757,48 @@ export class WaveformScope {
         ctx.stroke();
       }
       ctx.restore();
+
+      // Subtle industry-standard legend when zoomed out into Avg + Min/Max envelope mode
+      if (bucketSize > 1 && W > 260) {
+        const lx = PAD_L + W - 156;
+        const ly = PAD_T + 8;
+        ctx.save();
+        ctx.fillStyle = p.bg;
+        ctx.globalAlpha = 0.82;
+        ctx.fillRect(lx - 6, ly - 3, 154, 20);
+        ctx.globalAlpha = 1;
+        ctx.strokeStyle = p.grid;
+        ctx.lineWidth = 1;
+        ctx.strokeRect(lx - 6, ly - 3, 154, 20);
+
+        // Swatch 1: Average line
+        ctx.strokeStyle = p.avgLine;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(lx, ly + 7);
+        ctx.lineTo(lx + 14, ly + 7);
+        ctx.stroke();
+
+        ctx.fillStyle = p.axis;
+        ctx.font = '11px -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif';
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('区间均值', lx + 18, ly + 7);
+
+        // Swatch 2: Peak-valley envelope
+        const sx = lx + 74;
+        ctx.fillStyle = p.envFill;
+        ctx.fillRect(sx, ly + 3, 14, 8);
+        ctx.strokeStyle = p.envStroke;
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(sx, ly + 3);
+        ctx.lineTo(sx + 14, ly + 3);
+        ctx.stroke();
+        ctx.fillStyle = p.axis;
+        ctx.fillText('峰谷包络', sx + 18, ly + 7);
+        ctx.restore();
+      }
     }
 
     // Subtle event markers
