@@ -50,7 +50,7 @@
 
 ## 3. USB 二进制通信协议（V1.2 向后兼容扩展，`EP1 Bulk`）
 
-### 3.1 下行控制指令（Host → AmpCat，`EP1_OUT`，包头 `[0xAA, 0x55, cmd, len]`）
+### 3.1 下行控制指令（Host → AmpCat，`EP1_OUT`，包头 `[0xAA, 0x55, cmd, seq]`）
 
 | `cmd` | 名称 | Payload 参数说明 |
 | :---: | :--- | :--- |
@@ -66,8 +66,15 @@
 | **`0x0A`** | **`SET_OCP_CONFIG`** *(V1.2)* | `[uint8_t enable, uint32_t limit_100na, uint16_t delay_100us]`：配置可编程过流硬件切断阈值与滤波时间 |
 | **`0x0B`** | **`SET_DATA_MUX`** *(V1.2)* | `[uint8_t mux_mode, uint32_t baudrate]`：`0 = Hi-Z 纯供电` / `1 = USB 2.0 HS 透传` / `2 = UART4 串口终端`（如 `115200` ~ `2000000` bps）/ `3 = 2-Ch GPIO 边沿打标` |
 | **`0x0C`** | **`UART_TX_DATA`** *(V1.2)* | `[raw_bytes...]`：从 WebUI 串口终端向被测设备 `UART4_TX` 发送指令/文本 |
+| `0x0F` | `GET_ADC_BLOCK` | 固件 1.02 起，仅 USB HS。无参数，只读下一组完整的 1 ms ADC 数据，控制应答走 EP1 IN。 |
 
-### 3.2 上行数据帧（AmpCat → Host，`EP1_IN`）
+**ADC 诊断**　应答载荷为小端 `<IBBBBffff`，依次为设备毫秒、通道数 6、帧数 10、采样档位、消隐帧数、滤波偏置码、mV/码、毫安档零点 mV 和毫安档增益。随后 10 帧各有 6 个 uint16 码，依次为低、中、高电流、VBUS、VREF、VBIAS。已应用 MCU 内部 ADC 校准，尚未扣除偏置或应用分流器增益。Python 可调用 `ampcat.get_adc_block(dev)`。两次请求之间可能有间隔。
+
+### 3.2 上行数据帧（AmpCat → Host，控制应答 EP1 IN，采样和事件 EP2 IN）
+
+**实时电流流 0xAC01**　固件 1.02 保留 16 字节包头、每点一个有符号 int32 电流值（单位 0.1 µA）和每点 2 位的量程。量程字段占 `ceil(count / 4)` 字节。其后增加 `ceil(count / 8)` 字节的换挡标记，低位先行。第 i 位为 1 表示该点包含换挡消隐时的替代值。1 kSPS 的每个输出点合并 10 次采样，其中任一次被替代就标记。旧包无该字段，解析器返回未提供。FS 10 点包共 61 B，HS 50 和 100 点包分别为 236 和 454 B。
+
+当两个 USB 缓冲区都已占用时，固件每段连续丢样跳过一个包序号。按 16 位无符号差值检测缺口，65535 到 0 属于正常回绕。仅凭序号无法还原缺失样本数。
 
 除原有的 `0xAC01`（实时电流电压流，在包头保留位附带当前 `vout_mode / mux_mode / attach_flags / ocp_tripped` 状态字）、`0xAC02`（黑匣子历史）、`0xAC03`（指令应答）外，V1.2 新增 **`0xAC04` 时间戳对齐串口/事件帧**：
 

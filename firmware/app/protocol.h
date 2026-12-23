@@ -3,7 +3,7 @@
 
 #include <stdint.h>
 
-#define AMPCAT_FW_VERSION       0x0101u  /* v1.01 */
+#define AMPCAT_FW_VERSION       0x0102u  /* v1.02 */
 #define AMPCAT_HW_VERSION       0x0100u  /* v1.0 (4L-I P70B) */
 
 /* Control packet framing on EP1 OUT (0x01) / EP1 IN (0x81) */
@@ -27,6 +27,7 @@
 #define CMD_UART_TX_DATA        0x0Cu
 #define CMD_SET_RANGE_MODE      0x0Du
 #define CMD_RESET_CAL           0x0Eu
+#define CMD_GET_ADC_BLOCK       0x0Fu  /* USB HS only, next complete 1 ms DMA half */
 #define CMD_ENTER_BOOTLOADER    0xF0u
 
 /* Status codes */
@@ -84,6 +85,7 @@ typedef struct __attribute__((packed)) {
     /* Followed by:
      *   int32_t i_100na[count]          (4 * count bytes)
      *   uint8_t range_packed[(count+3)/4] (2 bits per sample: 0=uA, 1=mA, 2=A)
+     *   v1.02+ uint8_t settling[(count+7)/8] (LSB first, includes range-switch interpolation)
      */
 } ampcat_stream_hdr_t;
 
