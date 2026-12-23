@@ -8,6 +8,11 @@ __pycache__/
 /tmp/laser/preview.png
 /tmp/pdfs/ac4g-proof.png
 
+# 固件编译产物与前端构建缓存
+/firmware/*/build/
+/web/node_modules/
+/web/dist/
+
 # 大型预览和交付包单独归档，保留 production 中的 Gerber ZIP
 /hardware/v*/3D/
 /hardware/v*/*.zip

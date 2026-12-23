@@ -1,0 +1,302 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AmpCat · 功耗测试仪</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🐱</text></svg>" />
+</head>
+<body>
+  <div id="app">
+    <!-- Minimal Top Bar -->
+    <header class="topbar">
+      <div class="brand">
+        <span id="status-dot" class="status-dot dot-off" title="连接状态"></span>
+        <span class="brand-title">AmpCat</span>
+        <span id="conn-meta" class="brand-meta">未连接</span>
+        <span id="attach-badge" class="pill-badge badge-muted">空载</span>
+        <span id="ocp-flag" class="pill-badge badge-danger hidden">OCP 熔断</span>
+      </div>
+
+      <div class="header-actions">
+        <!-- Quick Power Rail Pills (3.3V / 3.7V automatically appear when Cat-Tail probe is detected) -->
+        <div class="seg-group" title="程控输出电压">
+          <button class="seg-btn pwr-btn active" data-vout="0">OFF</button>
+          <button class="seg-btn pwr-btn cattail-only hidden" data-vout="1">3.3V</button>
+          <button class="seg-btn pwr-btn cattail-only hidden" data-vout="2">3.7V</button>
+          <button class="seg-btn pwr-btn" data-vout="3">5.0V</button>
+        </div>
+
+        <!-- Floating More Menu -->
+        <div class="menu-wrap">
+          <button id="btn-more" class="btn" title="菜单与高级配置">⚙ 更多 ▾</button>
+          <div id="more-menu" class="dropdown-menu hidden">
+            <button class="menu-item" data-dialog="dlg-power">
+              <span>电源与保护设置…</span>
+              <span id="menu-hint-power" class="menu-hint">OCP 3000mA</span>
+            </button>
+            <button class="menu-item" data-dialog="dlg-mux">
+              <span>数据通路与串口终端…</span>
+              <span id="menu-hint-mux" class="menu-hint">Hi-Z</span>
+            </button>
+            <button class="menu-item" data-dialog="dlg-hw">
+              <span>采样率、校准与指示灯…</span>
+              <span id="menu-hint-hw" class="menu-hint">1 kSPS</span>
+            </button>
+            <div class="menu-sep"></div>
+            <button id="btn-blackbox" class="menu-item" disabled>
+              <span>拉取片内 10 分钟黑匣子</span>
+              <span class="menu-hint">600s</span>
+            </button>
+            <button id="btn-csv" class="menu-item" disabled>
+              <span>导出当前波形 CSV</span>
+              <span class="menu-hint">.csv</span>
+            </button>
+            <div class="menu-sep"></div>
+            <div class="menu-theme-row">
+              <span class="ctrl-label">外观</span>
+              <div class="seg-group">
+                <button class="seg-btn theme-btn active" data-theme="auto">系统</button>
+                <button class="seg-btn theme-btn" data-theme="light">浅色</button>
+                <button class="seg-btn theme-btn" data-theme="dark">深色</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <button id="btn-connect" class="btn btn-primary">连接设备</button>
+      </div>
+    </header>
+
+    <!-- Stable Window / Selection Summary Cards -->
+    <section class="metrics-grid">
+      <div class="metric-card metric-primary">
+        <div class="metric-label">
+          <span id="lbl-avg-title">当前视野平均电流</span>
+          <span id="lbl-window-span" class="mini-tag">10s</span>
+        </div>
+        <div id="val-avg" class="metric-value">--</div>
+        <div id="sub-avg" class="metric-sub">连接后自动统计视野均值</div>
+      </div>
+
+      <div class="metric-card">
+        <div class="metric-label">
+          <span>峰值 / 底值</span>
+          <span id="range-pill" class="mini-tag">--</span>
+        </div>
+        <div id="val-minmax" class="metric-value metric-value-sm">-- / --</div>
+        <div id="sub-minmax" class="metric-sub">Max 尖峰 · Min 休眠底流</div>
+      </div>
+
+      <div class="metric-card">
+        <div class="metric-label">
+          <span>平均功率 · 电压</span>
+          <span id="lbl-vdda" class="mini-tag">--</span>
+        </div>
+        <div id="val-power" class="metric-value metric-value-sm">--</div>
+        <div id="sub-power" class="metric-sub">平均总线电压 -- V</div>
+      </div>
+
+      <div class="metric-card">
+        <div class="metric-label">
+          <span id="lbl-energy-title">视野累计电量</span>
+          <span id="lbl-dt" class="mini-tag">--</span>
+        </div>
+        <div id="val-charge" class="metric-value metric-value-sm">--</div>
+        <div id="sub-charge" class="metric-sub">能量 -- · 按住 Shift 拖动可框选区间</div>
+      </div>
+    </section>
+
+    <!-- Main Eye-Friendly Waveform Scope (Never shifts when opening menus/dialogs) -->
+    <section class="scope-panel">
+      <div class="scope-toolbar">
+        <div class="scope-toolbar-left">
+          <span class="ctrl-label">时间视野</span>
+          <div class="seg-group" id="span-presets">
+            <button class="seg-btn span-btn" data-sec="1" title="快捷键 1">1s</button>
+            <button class="seg-btn span-btn" data-sec="3" title="快捷键 2">3s</button>
+            <button class="seg-btn span-btn active" data-sec="10" title="快捷键 3">10s</button>
+            <button class="seg-btn span-btn" data-sec="30" title="快捷键 4">30s</button>
+            <button class="seg-btn span-btn" data-sec="60" title="快捷键 5">1m</button>
+            <button class="seg-btn span-btn" data-sec="300" title="快捷键 6">5m</button>
+            <button class="seg-btn span-btn" data-sec="600" title="快捷键 7">10m</button>
+          </div>
+
+          <div class="seg-group">
+            <button id="btn-scale-lin" class="seg-btn active" title="快捷键 L">线性</button>
+            <button id="btn-scale-log" class="seg-btn" title="快捷键 L">对数</button>
+          </div>
+
+          <div class="seg-group">
+            <button id="btn-tool-pan" class="seg-btn active" title="直接拖动左右平移历史（按住 Shift 拖动可框选）">平移</button>
+            <button id="btn-tool-sel" class="seg-btn" title="直接拖动框选测量区间">框选</button>
+          </div>
+
+          <label class="live-switch" title="开启后实时跟随最新波形；拖动画面自动关闭 (快捷键 空格 / R)">
+            <input type="checkbox" id="chk-live" checked />
+            <span class="switch-track"><span class="switch-thumb"></span></span>
+            <span id="lbl-live-text" class="live-switch-label">实时</span>
+          </label>
+        </div>
+
+        <div class="scope-toolbar-right">
+          <span id="scope-mode-label" class="scope-hint"></span>
+          <span id="scope-stats" class="scope-stats">拖动平移 · Shift框选 · 1–7切视野</span>
+        </div>
+      </div>
+
+      <div class="canvas-wrap">
+        <canvas id="scope-canvas"></canvas>
+        <div id="scope-tooltip" class="scope-tooltip hidden"></div>
+      </div>
+    </section>
+  </div>
+
+  <!-- Modal Backdrop & Focused Settings Dialogs -->
+  <div id="modal-backdrop" class="modal-backdrop hidden">
+    <!-- Dialog 1: Power & Protection -->
+    <div id="dlg-power" class="modal hidden" role="dialog" aria-modal="true">
+      <div class="modal-header">
+        <span>电源与保护设置</span>
+        <button class="modal-close" title="关闭 (Esc)">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="form-row">
+          <div>
+            <div class="form-title">插入自动上 5V</div>
+            <div class="form-desc">检测到标准 USB-C 设备插入时自动开启 5.0V 供电与 USB 透传（猫尾线始终安全锁 0V）</div>
+          </div>
+          <label class="toggle-inline">
+            <input type="checkbox" id="chk-auto5v" checked />
+            <span>启用</span>
+          </label>
+        </div>
+
+        <div class="form-row">
+          <div>
+            <div class="form-title">过流保护（电子保险丝 OCP）</div>
+            <div class="form-desc">电流持续超限约 2 ms 立即切断输出，保护被测板</div>
+          </div>
+          <select id="sel-ocp" class="ctrl-select">
+            <option value="0">关闭</option>
+            <option value="100">100 mA</option>
+            <option value="200">200 mA</option>
+            <option value="500">500 mA</option>
+            <option value="1000">1000 mA</option>
+            <option value="2000">2000 mA</option>
+            <option value="3000" selected>3000 mA</option>
+          </select>
+        </div>
+
+        <div class="form-row">
+          <div>
+            <div class="form-title">采流量程</div>
+            <div class="form-desc">日常保持自动三档无缝切换；特殊测试可手动锁定单档</div>
+          </div>
+          <select id="sel-range" class="ctrl-select">
+            <option value="255" selected>自动三档</option>
+            <option value="0">锁定 µA (100Ω)</option>
+            <option value="1">锁定 mA (1Ω)</option>
+            <option value="2">锁定 A (20mΩ)</option>
+          </select>
+        </div>
+
+        <div class="form-row">
+          <div>
+            <div class="form-title">一键硬件冷重启</div>
+            <div class="form-desc">同时断电、D+/D- 置高阻防倒灌并经 1 kΩ 快放 200 ms 后重新上电</div>
+          </div>
+          <button id="btn-reboot-dut" class="btn" disabled>↻ 执行冷重启</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Dialog 2: Data Mux & UART4 Console -->
+    <div id="dlg-mux" class="modal modal-wide hidden" role="dialog" aria-modal="true">
+      <div class="modal-header">
+        <span>数据通路与串口终端</span>
+        <button class="modal-close" title="关闭 (Esc)">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="form-row">
+          <div>
+            <div class="form-title">D+ / D- 数据线复用模式</div>
+            <div class="form-desc">Hi-Z 彻底断开数据线适合测深睡；USB 2.0 透传供常规设备；UART4 接猫尾线看日志</div>
+          </div>
+          <div class="seg-group">
+            <button class="seg-btn mux-btn active" data-mux="0">Hi-Z 纯供电</button>
+            <button class="seg-btn mux-btn" data-mux="1">USB 2.0 HS</button>
+            <button class="seg-btn mux-btn" data-mux="2">UART4 串口</button>
+          </div>
+        </div>
+
+        <div class="form-row">
+          <div>
+            <div class="form-title">UART4 波特率</div>
+            <div class="form-desc">仅在 UART4 串口模式下生效</div>
+          </div>
+          <select id="sel-baud" class="ctrl-select">
+            <option value="115200" selected>115200</option>
+            <option value="460800">460800</option>
+            <option value="921600">921600</option>
+            <option value="2000000">2000000</option>
+          </select>
+        </div>
+
+        <div class="modal-console">
+          <div class="drawer-console-bar">
+            <span class="ctrl-label">系统事件 &amp; UART4 实时日志（点击行自动跳到对应波形时刻）</span>
+            <button id="btn-clear-log" class="btn btn-sm">清空</button>
+          </div>
+          <div id="event-log" class="event-log"></div>
+          <div class="uart-tx-bar">
+            <input id="uart-tx-input" type="text" placeholder="向目标板 UART4_TX 发送命令（回车发送）..." disabled />
+            <button id="btn-uart-send" class="btn btn-sm" disabled>发送</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Dialog 3: Sampling, Calibration & LED -->
+    <div id="dlg-hw" class="modal hidden" role="dialog" aria-modal="true">
+      <div class="modal-header">
+        <span>采样率、校准与指示灯</span>
+        <button class="modal-close" title="关闭 (Esc)">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="form-row">
+          <div>
+            <div class="form-title">实时波形采样率</div>
+            <div class="form-desc">1 kSPS 可在网页内存完整保存 10 分钟；10 kSPS 适合抓百微秒极窄脉冲（存 1 分钟）</div>
+          </div>
+          <div class="seg-group">
+            <button id="btn-rate-1k" class="seg-btn active">1 kSPS</button>
+            <button id="btn-rate-10k" class="seg-btn">10 kSPS</button>
+          </div>
+        </div>
+
+        <div class="form-row">
+          <div>
+            <div class="form-title">三档归零校准</div>
+            <div class="form-desc">请在空载（0V 或未接负载）下执行，零点偏移将永久写入片内校准 Flash</div>
+          </div>
+          <button id="btn-cal-zero" class="btn" disabled>执行归零校准</button>
+        </div>
+
+        <div class="form-row">
+          <div>
+            <div class="form-title">板载猫爪状态灯亮度</div>
+            <div class="form-desc">调节 WS2812B 指示灯亮度（0% 为关闭）</div>
+          </div>
+          <div class="ctrl-block">
+            <input type="range" id="rng-led" min="0" max="100" value="20" style="width:120px" />
+            <span id="lbl-led-val" class="mini-tag">20%</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>

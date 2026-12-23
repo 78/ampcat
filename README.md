@@ -1,10 +1,54 @@
 # AmpCat
 
-USB-C 电流测量与调试工具。硬件和外壳按版本独立维护，固件与 Web 前端分别放在 `firmware/` 和 `web/`。
+开源 USB-C 宽动态范围电流测量与调试工具（`µA / mA / A` 三档无缝自动换挡、480 Mbps WebUSB 实时波形、程控供电、硬件冷重启与猫尾线 UART 日志联动）。
+
+- **在线 WebUSB 控制台（Chrome / Edge 免装驱动）**：https://78.github.io/ampcat/
+- **固件**：`firmware/bootloader`（16 KB 防变砖 USBHS Bootloader）与 `firmware/app`（480 Mbps 正式固件）
+- **命令行工具**：`firmware/tools/ampcat.py`（零第三方依赖，直接通过 `libusb-1.0` 交互）
+- **硬件与外壳**：按版本独立维护在 `hardware/` 与 `enclosure/`
+
+## 快速开始
+
+### 1. 网页端（WebUSB）
+
+直接打开 https://78.github.io/ampcat/ ，插入 AmpCat 并点击右上角「连接设备」即可实时查看波形与控制供电。
+
+本地开发预览：
+
+```sh
+pnpm --dir web install
+pnpm --dir web dev
+```
+
+### 2. 命令行工具（Python CLI）
+
+无需安装额外 Python 包（仅依赖系统 `libusb-1.0`）：
+
+```sh
+python3 firmware/tools/ampcat.py info
+python3 firmware/tools/ampcat.py power 5v
+python3 firmware/tools/ampcat.py measure --rate 10k --duration 2
+python3 firmware/tools/ampcat.py record -o capture.csv --duration 10
+python3 firmware/tools/ampcat.py blackbox
+```
+
+### 3. 编译与 USB 免拆机刷机
+
+依赖 `riscv64-unknown-elf-gcc`（带 `picolibc`）；首次空片用 `wlink` 烧录一次 Bootloader，后续全部通过 USB 高速免拆机升级：
+
+```sh
+# 首次空片烧录 16 KB USBHS Bootloader（SWD）
+make -C firmware/bootloader flash
+
+# 编译并通过 USB 免拆机烧录正式固件（约 0.3 秒）
+make -C firmware/app flash
+```
+
+## 硬件版本
 
 | 硬件 | 状态 | 订单原编号 | 配套外壳 | Git 标签 |
 | --- | --- | --- | --- | --- |
-| [v1.0](hardware/v1.0/README.md) | 已下单 | 4L-I P70B（IP70B） | [v1.0](enclosure/v1.0/README.md)（原 4L-G，待试装） | `v1.0` |
+| [v1.0](hardware/v1.0/README.md) | 已实板验证 | 4L-I P70B（IP70B） | [v1.0](enclosure/v1.0/README.md)（原 4L-G，待试装） | `v1.0` |
 
 ## v1.0 生产与装配
 
