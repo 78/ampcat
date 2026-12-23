@@ -107,6 +107,10 @@ export class AmpCatWebUSB {
     return this.device !== null && this.device.opened;
   }
 
+  public getDeviceName(): string {
+    return this.device?.productName?.trim() || 'AmpCat';
+  }
+
   public async tryAutoReconnect(): Promise<boolean> {
     if (!navigator.usb) return false;
     const devices = await navigator.usb.getDevices();

@@ -140,7 +140,8 @@ body {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  flex-wrap: wrap;
+  gap: 10px 12px;
   background: var(--panel);
   border: 1px solid var(--border);
   border-radius: 10px;
@@ -178,73 +179,277 @@ body {
 .header-actions {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 8px;
 }
 
-/* Floating Dropdown Menu */
-.menu-wrap {
+/* Theme & Device Popover Menus */
+.theme-wrap,
+.device-wrap {
   position: relative;
 }
 
-.dropdown-menu {
+.btn-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 29px;
+  padding: 0;
+}
+
+.svg-icon {
+  width: 15px;
+  height: 15px;
+  flex-shrink: 0;
+}
+
+.device-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-weight: 500;
+  color: var(--text-strong);
+}
+
+.device-btn .caret {
+  font-size: 10px;
+  color: var(--muted);
+}
+
+.popover-menu {
   position: absolute;
   top: calc(100% + 6px);
   right: 0;
-  min-width: 248px;
+  min-width: 126px;
   background: var(--menu-bg);
   border: 1px solid var(--menu-border);
   border-radius: 9px;
-  padding: 5px;
-  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.28);
+  padding: 4px;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.24);
   z-index: 40;
   display: flex;
   flex-direction: column;
   gap: 2px;
 }
 
-.menu-theme-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 5px 8px 3px;
+.device-popover {
+  min-width: 186px;
 }
 
-.menu-item {
+.device-popover-meta {
+  padding: 6px 9px 5px;
+}
+
+.device-popover-name {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-strong);
+}
+
+.device-popover-sub {
+  font-size: 11px;
+  color: var(--muted);
+  margin-top: 2px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+.popover-sep {
+  height: 1px;
+  background: var(--border);
+  margin: 3px 6px;
+}
+
+.popover-opt {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 12px;
+  gap: 8px;
   width: 100%;
   background: transparent;
   color: var(--text);
   border: none;
   border-radius: 6px;
-  padding: 7px 10px;
+  padding: 6px 9px;
   font-size: 12.5px;
   text-align: left;
   cursor: pointer;
 }
 
-.menu-item:hover:not(:disabled) {
+.popover-opt:hover {
   background: var(--accent-soft);
   color: var(--text-strong);
 }
 
-.menu-item:disabled {
-  opacity: 0.42;
+.popover-opt.active {
+  background: var(--accent-pill-bg);
+  color: var(--accent-text);
+  font-weight: 500;
+}
+
+.popover-danger {
+  color: var(--btn-danger-fg);
+}
+
+.popover-danger:hover {
+  background: var(--btn-danger-bg);
+  color: var(--btn-danger-fg);
+}
+
+/* Disconnected Welcome Guidance View */
+.welcome-view {
+  flex: 1;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+}
+
+.welcome-card {
+  width: 100%;
+  max-width: 440px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 36px 32px 28px;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+}
+
+.welcome-icon {
+  width: 54px;
+  height: 54px;
+  border-radius: 14px;
+  background: var(--accent-pill-bg);
+  border: 1px solid var(--accent-pill-bd);
+  color: var(--accent-text);
+  display: grid;
+  place-items: center;
+}
+
+.welcome-icon svg {
+  width: 30px;
+  height: 30px;
+}
+
+.welcome-title {
+  font-size: 19px;
+  font-weight: 600;
+  color: var(--text-strong);
+  letter-spacing: -0.2px;
+}
+
+.welcome-desc {
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--muted);
+  max-width: 350px;
+}
+
+.welcome-actions {
+  margin-top: 6px;
+}
+
+.btn-lg {
+  padding: 9px 26px;
+  font-size: 13.5px;
+  border-radius: 8px;
+}
+
+.link-btn {
+  background: transparent;
+  border: none;
+  color: var(--muted);
+  font-size: 11.5px;
+  cursor: pointer;
+  margin-top: 4px;
+  padding: 4px 8px;
+  border-radius: 6px;
+}
+
+.link-btn:hover {
+  color: var(--accent-text);
+  background: var(--accent-soft);
+}
+
+/* Connected Workspace Wrapper */
+.workspace-view {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+/* Capture Start / Stop Button */
+.btn-capture-stop {
+  background: var(--btn-danger-bg);
+  border-color: var(--btn-danger-bd);
+  color: var(--btn-danger-fg);
+  font-weight: 500;
+  min-width: 66px;
+}
+
+.btn-capture-start {
+  background: var(--accent-pill-bg);
+  border-color: var(--accent-pill-bd);
+  color: var(--accent-text);
+  font-weight: 500;
+  min-width: 66px;
+}
+
+.seg-btn:disabled {
+  opacity: 0.48;
   cursor: not-allowed;
 }
 
-.menu-hint {
-  font-size: 11px;
+.seg-btn:disabled:hover {
   color: var(--muted);
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 
-.menu-sep {
-  height: 1px;
-  background: var(--border);
-  margin: 4px 6px;
+.seg-btn.active:disabled:hover {
+  color: var(--accent-text);
+}
+
+/* Modal Tabs */
+.modal-tabs {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.modal-tab {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: transparent;
+  border: none;
+  border-radius: 6px;
+  padding: 5px 11px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--muted);
+  cursor: pointer;
+  transition: background 0.12s, color 0.12s;
+}
+
+.modal-tab:hover {
+  color: var(--text-strong);
+}
+
+.modal-tab.active {
+  background: var(--accent-pill-bg);
+  color: var(--accent-text);
+  box-shadow: inset 0 0 0 1px var(--accent-pill-bd);
+}
+
+.tab-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
 }
 
 /* Modal Backdrop & Dialogs */
@@ -526,6 +731,11 @@ body {
 
 .live-switch input:checked ~ .live-switch-label {
   color: var(--switch-on-text);
+}
+
+.live-switch:has(input:disabled) {
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 
 .ctrl-block {

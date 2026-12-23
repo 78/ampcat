@@ -21,12 +21,14 @@ export interface WindowStats {
   lastRange: number;
 }
 
-/* 600,000 samples = full 10 minutes @ 1 kSPS (or 60s @ 10 kSPS) */
-const MAX_SAMPLES = 600_000;
-/* Level-1 lossless summary pyramid: 64 raw samples per block -> 9,375 blocks for 10 min */
+/* Hold a full 10 minutes (600 s) in browser RAM at any sample rate:
+ *   1 kSPS  ->   600,000 samples (~5.4 MB)
+ *   10 kSPS -> 6,000,000 samples (~56 MB)
+ */
+const CACHE_SECONDS = 600;
+/* Level-1 lossless summary pyramid: 64 raw samples per block */
 const BLOCK_SHIFT = 6; // 2^6 = 64
 const BLOCK_SIZE = 1 << BLOCK_SHIFT;
-const MAX_BLOCKS = Math.ceil(MAX_SAMPLES / BLOCK_SIZE);
 
 const LOG_MIN_UA = 0.1;
 const LOG_MAX_UA = 3_500_000;
@@ -82,6 +84,41 @@ const PALETTE_LIGHT: ScopePalette = {
   markerSys: 'rgba(184, 132, 44, 0.46)',
 };
 
+function fmtElapsedTick(sec: number, spanSec: number): string {
+  const s = Math.max(0, sec);
+  if (s < 0.0005) return '0s';
+  if (spanSec < 1) {
+    if (s < 1) return `${(s * 1000).toFixed(0)}ms`;
+    if (s < 60) return `${s.toFixed(3)}s`;
+    const m = Math.floor(s / 60);
+    return `${m}m${(s - m * 60).toFixed(2).padStart(5, '0')}s`;
+  }
+  if (spanSec < 2) {
+    if (s < 60) return `${s.toFixed(2)}s`;
+    const m = Math.floor(s / 60);
+    return `${m}m${(s - m * 60).toFixed(2).padStart(5, '0')}s`;
+  }
+  if (spanSec <= 30) {
+    if (s < 60) return `${s.toFixed(1)}s`;
+    const m = Math.floor(s / 60);
+    return `${m}m${(s - m * 60).toFixed(1).padStart(4, '0')}s`;
+  }
+  if (s < 60) return `${Math.round(s)}s`;
+  const m = Math.floor(s / 60);
+  const rem = Math.round(s - m * 60);
+  if (rem >= 60) return `${m + 1}m00s`;
+  return `${m}m${rem.toString().padStart(2, '0')}s`;
+}
+
+function fmtElapsedExact(sec: number): string {
+  const s = Math.max(0, sec);
+  if (s < 1) return `${(s * 1000).toFixed(1)} ms`;
+  if (s < 60) return `${s.toFixed(3)} s`;
+  const m = Math.floor(s / 60);
+  const rem = s - m * 60;
+  return `${m}m ${rem.toFixed(2).padStart(5, '0')}s`;
+}
+
 function fmtTimeOffset(sec: number): string {
   const abs = Math.abs(sec);
   const sign = sec < -0.0005 ? '-' : '';
@@ -98,20 +135,37 @@ export class WaveformScope {
   private ctx: CanvasRenderingContext2D;
   private tooltip: HTMLElement;
 
-  // Raw ring buffer (Level 0)
-  private currUa = new Float32Array(MAX_SAMPLES);
-  private voltV = new Float32Array(MAX_SAMPLES);
-  private rngArr = new Uint8Array(MAX_SAMPLES);
+  // Dynamically sized 10-minute ring buffer (Level 0) & Level-1 64-sample pyramid
+  private maxBlocks = Math.ceil((1000 * CACHE_SECONDS) / BLOCK_SIZE);
+  private maxSamples = this.maxBlocks * BLOCK_SIZE;
+  private currUa = new Float32Array(this.maxSamples);
+  private voltV = new Float32Array(this.maxSamples);
+  private rngArr = new Uint8Array(this.maxSamples);
 
-  // Lossless Level-1 pyramid (each block = exact 64 aligned global samples [b*64 .. b*64+63])
-  private blkMin = new Float32Array(MAX_BLOCKS);
-  private blkMax = new Float32Array(MAX_BLOCKS);
-  private blkSum = new Float64Array(MAX_BLOCKS);
-  private blkVSum = new Float64Array(MAX_BLOCKS);
-  private blkCnt = new Uint8Array(MAX_BLOCKS);
+  private blkMin = new Float32Array(this.maxBlocks);
+  private blkMax = new Float32Array(this.maxBlocks);
+  private blkSum = new Float64Array(this.maxBlocks);
+  private blkVSum = new Float64Array(this.maxBlocks);
+  private blkCnt = new Uint8Array(this.maxBlocks);
 
   private totalWritten = 0;
   private sampleRate = 1000;
+
+  private allocateBuffers(hz: number): void {
+    const blocks = Math.ceil((Math.max(100, hz) * CACHE_SECONDS) / BLOCK_SIZE);
+    const samples = blocks * BLOCK_SIZE;
+    if (samples === this.maxSamples) return;
+    this.maxBlocks = blocks;
+    this.maxSamples = samples;
+    this.currUa = new Float32Array(samples);
+    this.voltV = new Float32Array(samples);
+    this.rngArr = new Uint8Array(samples);
+    this.blkMin = new Float32Array(blocks);
+    this.blkMax = new Float32Array(blocks);
+    this.blkSum = new Float64Array(blocks);
+    this.blkVSum = new Float64Array(blocks);
+    this.blkCnt = new Uint8Array(blocks);
+  }
 
   // Defaults
   public logScale = false;
@@ -174,8 +228,9 @@ export class WaveformScope {
 
   public setSampleRate(hz: number): void {
     if (this.sampleRate !== hz) {
-      this.clear();
       this.sampleRate = hz;
+      this.allocateBuffers(hz);
+      this.clear();
       this.setViewSpanSeconds(this.viewSpanSec);
     }
   }
@@ -184,10 +239,14 @@ export class WaveformScope {
     return this.sampleRate;
   }
 
+  public getCachedSeconds(): number {
+    return (this.totalWritten - this.oldestIndex()) / this.sampleRate;
+  }
+
   public setViewSpanSeconds(sec: number): void {
     this.blackbox = null;
     this.viewSpanSec = sec;
-    const desired = Math.max(50, Math.min(MAX_SAMPLES, Math.round(sec * this.sampleRate)));
+    const desired = Math.max(50, Math.min(this.maxSamples - BLOCK_SIZE, Math.round(sec * this.sampleRate)));
     if (this.followLive) {
       this.viewSpan = desired;
       this.viewStart = Math.max(this.oldestIndex(), this.totalWritten - this.viewSpan);
@@ -240,16 +299,18 @@ export class WaveformScope {
     if (rate !== this.sampleRate) {
       this.setSampleRate(rate);
     }
+    const cap = this.maxSamples;
+    const bCap = this.maxBlocks;
     for (let i = 0; i < samples.length; i++) {
       const idx = this.totalWritten;
-      const slot = idx % MAX_SAMPLES;
+      const slot = idx % cap;
       const u = samples[i];
       this.currUa[slot] = u;
       this.voltV[slot] = vbusV;
       this.rngArr[slot] = ranges[i];
 
       // Update Level-1 aligned 64-sample lossless block
-      const bSlot = (idx >> BLOCK_SHIFT) % MAX_BLOCKS;
+      const bSlot = (idx >> BLOCK_SHIFT) % bCap;
       if ((idx & (BLOCK_SIZE - 1)) === 0) {
         this.blkMin[bSlot] = u;
         this.blkMax[bSlot] = u;
@@ -302,7 +363,7 @@ export class WaveformScope {
       : Math.min(this.totalWritten, this.viewStart + this.viewSpan);
     const dt = 1 / this.sampleRate;
     for (let i = start; i < end; i++) {
-      const slot = i % MAX_SAMPLES;
+      const slot = i % this.maxSamples;
       const u = this.currUa[slot];
       const v = this.voltV[slot];
       const r = this.rngArr[slot];
@@ -313,7 +374,7 @@ export class WaveformScope {
 
   private oldestIndex(): number {
     // Keep 1 block margin so pyramid blocks never partially wrap
-    return Math.max(0, this.totalWritten - (MAX_SAMPLES - BLOCK_SIZE));
+    return Math.max(0, this.totalWritten - (this.maxSamples - BLOCK_SIZE));
   }
 
   public resize(): void {
@@ -349,7 +410,7 @@ export class WaveformScope {
       const frac = Math.max(0, Math.min(1, (mx - PAD_L) / Math.max(1, this.plotW())));
       const anchor = this.viewStart + frac * this.viewSpan;
       const factor = e.deltaY > 0 ? 1.25 : 0.8;
-      const newSpan = Math.max(50, Math.min(MAX_SAMPLES - BLOCK_SIZE, Math.round(this.viewSpan * factor)));
+      const newSpan = Math.max(50, Math.min(this.maxSamples - BLOCK_SIZE, Math.round(this.viewSpan * factor)));
       this.viewSpan = newSpan;
       if (this.followLive) {
         this.viewStart = Math.max(this.oldestIndex(), this.totalWritten - newSpan);
@@ -426,10 +487,12 @@ export class WaveformScope {
     let vsum = 0;
     let n = 0;
 
+    const cap = this.maxSamples;
+    const bCap = this.maxBlocks;
     let i = a;
     // Leading partial block
     while (i < b && (i & (BLOCK_SIZE - 1)) !== 0) {
-      const slot = i % MAX_SAMPLES;
+      const slot = i % cap;
       const u = this.currUa[slot];
       if (u < min) min = u;
       if (u > max) max = u;
@@ -440,7 +503,7 @@ export class WaveformScope {
     }
     // Full aligned 64-sample blocks (zero sample skipping!)
     while (i + BLOCK_SIZE <= b) {
-      const bSlot = (i >> BLOCK_SHIFT) % MAX_BLOCKS;
+      const bSlot = (i >> BLOCK_SHIFT) % bCap;
       const mn = this.blkMin[bSlot];
       const mx = this.blkMax[bSlot];
       if (mn < min) min = mn;
@@ -452,7 +515,7 @@ export class WaveformScope {
     }
     // Trailing partial block
     while (i < b) {
-      const slot = i % MAX_SAMPLES;
+      const slot = i % cap;
       const u = this.currUa[slot];
       if (u < min) min = u;
       if (u > max) max = u;
@@ -511,7 +574,7 @@ export class WaveformScope {
     const dtSec = q.n / this.sampleRate;
     const chargeUah = avgUa * (dtSec / 3600);
     const energyUwh = avgMw * 1000 * (dtSec / 3600);
-    const lastRange = this.rngArr[(e - 1) % MAX_SAMPLES];
+    const lastRange = this.rngArr[(e - 1) % this.maxSamples];
     return { count: q.n, minUa: q.min, baselineUa, avgUa, maxUa: q.max, avgV, avgMw, dtSec, chargeUah, energyUwh, lastRange };
   }
 
@@ -652,11 +715,11 @@ export class WaveformScope {
       }
     }
 
-    // Soft X Grid (relative time: -10s .. 0s)
+    // Soft X Grid (positive elapsed time from capture start: 0s -> ...)
     ctx.textAlign = 'center';
     ctx.textBaseline = 'top';
     const xTicks = 8;
-    const refEnd = this.followLive ? this.viewStart + this.viewSpan : this.totalWritten;
+    const spanSec = this.viewSpan / this.sampleRate;
     for (let i = 0; i <= xTicks; i++) {
       const x = PAD_L + (W * i) / xTicks;
       ctx.beginPath();
@@ -664,8 +727,8 @@ export class WaveformScope {
       ctx.lineTo(x, PAD_T + H);
       ctx.stroke();
       const sIdx = this.viewStart + (this.viewSpan * i) / xTicks;
-      const relSec = (sIdx - refEnd) / this.sampleRate;
-      ctx.fillText(fmtTimeOffset(relSec), x, PAD_T + H + 8);
+      const elapsedSec = sIdx / this.sampleRate;
+      ctx.fillText(fmtElapsedTick(elapsedSec, spanSec), x, PAD_T + H + 8);
     }
 
     // Selection overlay
@@ -814,16 +877,25 @@ export class WaveformScope {
       ctx.setLineDash([]);
     }
 
-    // Hover crosshair & calm tooltip
+    // Hover crosshair, point dot & clean single-point tooltip
     if (this.hoverX !== null && end > start) {
       const idx = this.xToSample(this.hoverX);
       if (idx >= start && idx < end) {
-        const halfWin = Math.max(1, Math.floor(this.viewSpan / Math.max(1, W)));
-        const a = Math.max(start, idx - halfWin);
-        const b = Math.min(end, idx + halfWin + 1);
-        const q = this.queryRangeExact(a, b);
-        const avg = q.sum / q.n;
-        const v = q.vsum / q.n;
+        const rawSamplesPerPx = this.viewSpan / Math.max(1, W);
+        let u: number;
+        let v: number;
+        if (rawSamplesPerPx <= 1.5) {
+          const slot = idx % this.maxSamples;
+          u = this.currUa[slot];
+          v = this.voltV[slot];
+        } else {
+          const halfWin = Math.max(1, Math.floor(rawSamplesPerPx * 0.5));
+          const a = Math.max(start, idx - halfWin);
+          const b = Math.min(end, idx + halfWin + 1);
+          const q = this.queryRangeExact(a, b);
+          u = q.sum / q.n;
+          v = q.vsum / q.n;
+        }
 
         ctx.strokeStyle = p.crosshair;
         ctx.beginPath();
@@ -831,14 +903,20 @@ export class WaveformScope {
         ctx.lineTo(this.hoverX, PAD_T + H);
         ctx.stroke();
 
-        const relSec = (idx - refEnd) / this.sampleRate;
+        // Highlight the exact point on the trace
+        const py = this.mapY(u, linMax, H);
+        ctx.fillStyle = p.avgLine;
+        ctx.beginPath();
+        ctx.arc(this.hoverX, py, 3.2, 0, Math.PI * 2);
+        ctx.fill();
+
+        const elapsedSec = idx / this.sampleRate;
         this.tooltip.classList.remove('hidden');
-        this.tooltip.style.left = `${Math.min(W_full - 190, this.hoverX + 12)}px`;
+        this.tooltip.style.left = `${Math.min(W_full - 170, this.hoverX + 12)}px`;
         this.tooltip.style.top = `${PAD_T + 8}px`;
         this.tooltip.innerHTML =
-          `均值 <b>${fmtCurrent(avg)}</b> · ${v.toFixed(3)} V<br>` +
-          `峰 ${fmtCurrent(q.max)} / 谷 ${fmtCurrent(q.min)}<br>` +
-          `${fmtPowerMw((v * avg) / 1000)} · ${fmtTimeOffset(relSec)}`;
+          `<b>${fmtCurrent(u)}</b> · ${v.toFixed(2)} V<br>` +
+          `${fmtPowerMw((v * u) / 1000)} · ${fmtElapsedExact(elapsedSec)}`;
       } else {
         this.tooltip.classList.add('hidden');
       }
