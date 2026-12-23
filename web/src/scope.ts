@@ -10,6 +10,7 @@ export interface ScopeMarker {
 export interface WindowStats {
   count: number;
   minUa: number;
+  baselineUa: number;
   avgUa: number;
   maxUa: number;
   avgV: number;
@@ -463,6 +464,39 @@ export class WaveformScope {
     return { min, max, sum, vsum, n };
   }
 
+  /* Estimate true quiet-valley baseline current (auto peak-rejected floor):
+   * Splits [s, e) into short micro-windows (~20ms) so fast AC capacitor ripple averages out,
+   * then computes the trimmed mean of the lower valley band (P5..P25), automatically rejecting
+   * both high-power WiFi/BLE TX bursts and rare single-point negative undershoots.
+   */
+  private estimateBaselineUa(s: number, e: number, fallbackAvg: number): number {
+    const count = e - s;
+    if (count < 8) return fallbackAvg;
+
+    const targetBinSamples = Math.max(4, Math.round(this.sampleRate * 0.02)); // ~20 ms
+    let numBins = Math.floor(count / targetBinSamples);
+    if (numBins > 400) numBins = 400;
+    if (numBins < 12) numBins = Math.min(count, Math.max(4, Math.floor(count / 2)));
+
+    const binLen = Math.max(1, Math.floor(count / numBins));
+    const avgs = new Float64Array(numBins);
+    for (let k = 0; k < numBins; k++) {
+      const a = s + k * binLen;
+      const b = k === numBins - 1 ? e : Math.min(e, a + binLen);
+      const q = this.queryRangeExact(a, b);
+      avgs[k] = q.n > 0 ? q.sum / q.n : fallbackAvg;
+    }
+    avgs.sort();
+
+    // Trimmed lower-valley mean: skip bottom 5% outliers, average up to 25th percentile
+    const lo = numBins >= 20 ? Math.floor(numBins * 0.05) : 0;
+    const hi = Math.max(lo + 1, Math.floor(numBins * 0.25));
+    let sum = 0;
+    for (let k = lo; k < hi; k++) sum += avgs[k];
+    const base = sum / (hi - lo);
+    return Math.min(base, fallbackAvg);
+  }
+
   private computeStats(startIdx: number, endIdx: number): WindowStats | null {
     const s = Math.max(this.oldestIndex(), startIdx);
     const e = Math.min(this.totalWritten, endIdx);
@@ -471,13 +505,14 @@ export class WaveformScope {
     if (q.n <= 0) return null;
 
     const avgUa = q.sum / q.n;
+    const baselineUa = this.estimateBaselineUa(s, e, avgUa);
     const avgV = q.vsum / q.n;
     const avgMw = (avgV * avgUa) / 1000;
     const dtSec = q.n / this.sampleRate;
     const chargeUah = avgUa * (dtSec / 3600);
     const energyUwh = avgMw * 1000 * (dtSec / 3600);
     const lastRange = this.rngArr[(e - 1) % MAX_SAMPLES];
-    return { count: q.n, minUa: q.min, avgUa, maxUa: q.max, avgV, avgMw, dtSec, chargeUah, energyUwh, lastRange };
+    return { count: q.n, minUa: q.min, baselineUa, avgUa, maxUa: q.max, avgV, avgMw, dtSec, chargeUah, energyUwh, lastRange };
   }
 
   private niceLinearMax(rawMax: number): number {
