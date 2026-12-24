@@ -77,7 +77,7 @@ export function isBootloaderDevice(d: USBDevice): boolean {
 
 export async function fetchFirmwareManifest(): Promise<FirmwareManifest | null> {
   try {
-    const res = await fetch(`./firmware/manifest.json?t=${Date.now()}`, { cache: 'no-store' });
+    const res = await fetch(`/firmware/manifest.json?t=${Date.now()}`, { cache: 'no-store' });
     if (!res.ok) return null;
     const data = (await res.json()) as FirmwareManifest;
     if (!data || typeof data.versionCode !== 'number' || !data.file) return null;
@@ -88,7 +88,7 @@ export async function fetchFirmwareManifest(): Promise<FirmwareManifest | null> 
 }
 
 export async function fetchFirmwareBinary(manifest: FirmwareManifest): Promise<Uint8Array> {
-  const res = await fetch(`./firmware/${manifest.file}?crc=${encodeURIComponent(manifest.crc32)}`, {
+  const res = await fetch(`/firmware/${manifest.file}?crc=${encodeURIComponent(manifest.crc32)}`, {
     cache: 'no-store',
   });
   if (!res.ok) {

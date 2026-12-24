@@ -2,7 +2,7 @@
 
 开源 USB-C 宽动态范围电流测量与调试工具（`µA / mA / A` 三档无缝自动换挡、480 Mbps WebUSB 实时波形、程控供电、硬件冷重启与猫尾线 UART 日志联动）。
 
-- **在线 WebUSB 控制台（Chrome / Edge 免装驱动）**：https://78.github.io/ampcat/
+- **在线 WebUSB 控制台（Chrome / Edge 免装驱动）**：https://ampcat.io/monitor/
 - **固件**：`firmware/bootloader`（16 KB 防变砖 USBHS Bootloader）与 `firmware/app`（480 Mbps 正式固件）
 - **命令行工具**：`firmware/tools/ampcat.py`（零第三方依赖，直接通过 `libusb-1.0` 交互）
 - **硬件与外壳**：按版本独立维护在 `hardware/` 与 `enclosure/`
@@ -11,7 +11,7 @@
 
 ### 1. 网页端（WebUSB）
 
-直接打开 https://78.github.io/ampcat/ ，插入 AmpCat 并点击右上角「连接设备」即可实时查看波形与控制供电。
+直接打开 https://ampcat.io/monitor/ ，插入 AmpCat 并点击「连接设备」即可实时查看波形与控制供电。
 
 本地开发预览：
 
