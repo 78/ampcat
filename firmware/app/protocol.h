@@ -3,7 +3,7 @@
 
 #include <stdint.h>
 
-#define AMPCAT_FW_VERSION       0x0102u  /* v1.02 */
+#define AMPCAT_FW_VERSION       0x0103u  /* v1.03 */
 #define AMPCAT_HW_VERSION       0x0100u  /* v1.0 (4L-I P70B) */
 
 /* Control packet framing on EP1 OUT (0x01) / EP1 IN (0x81) */

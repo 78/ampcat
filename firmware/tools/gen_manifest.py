@@ -47,7 +47,7 @@ def main() -> int:
         "crc32": f"0x{crc32:08X}",
         "crc32Int": crc32,
         "builtAt": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-        "notes": "按采集顺序发送数据，标记采样缺口和换挡估算点，修正电流舍入，增加只读 ADC 诊断，减少重复 LED 刷新",
+        "notes": "USB 设备名称简化为 AmpCat，插入设备后可从 WebUSB 通知直接打开 https://ampcat.io/monitor/",
     }
     (OUT_DIR / "manifest.json").write_text(
         json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"

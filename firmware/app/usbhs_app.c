@@ -99,13 +99,16 @@ static const uint8_t k_msos20_descr[30] = {
     0,0,0,0,0,0,0,0             /* SubCompatibleID */
 };
 
-/* WebUSB Landing Page URL Descriptor: https://78.github.io/ampcat/ */
-static const uint8_t k_webusb_url_descr[23] = {
-    23,                         /* bLength */
-    0x03,                       /* bDescriptorType = WEBUSB_URL */
-    0x01,                       /* bScheme = 1 ("https://") */
-    '7','8','.','g','i','t','h','u','b','.','i','o','/','a','m','p','c','a','t','/'
+/* The WebUSB URL payload has no scheme prefix or trailing NUL. */
+#define WEBUSB_LANDING_PAGE "ampcat.io/monitor/"
+static const struct {
+    uint8_t length, type, scheme;
+    char url[sizeof(WEBUSB_LANDING_PAGE) - 1] __attribute__((nonstring));
+} k_webusb_url_descr = {
+    sizeof(k_webusb_url_descr), 0x03, 0x01, /* WEBUSB_URL, https:// */
+    WEBUSB_LANDING_PAGE
 };
+_Static_assert(sizeof(k_webusb_url_descr) <= 255, "WebUSB URL too long");
 
 /* BOS Descriptor: WebUSB Platform Capability + MS OS 2.0 Platform Capability */
 static const uint8_t k_bos_descr[57] = {
@@ -118,7 +121,7 @@ static const uint8_t k_bos_descr[57] = {
     0x8B, 0xFD, 0xA0, 0x76, 0x88, 0x15, 0xB6, 0x65,
     0x00, 0x01,                 /* bcdVersion 1.00 */
     VENDOR_CODE_WEBUSB,         /* bVendorCode */
-    0x01,                       /* iLandingPage = 1 (https://78.github.io/ampcat/) */
+    0x01,                       /* iLandingPage = 1 (GET_URL index) */
     /* MS OS 2.0 Platform Capability Descriptor (28 bytes) */
     28, 0x10, 0x05, 0x00,
     /* UUID: d8dd60df-4589-4cc7-9cd2-659d9e648a9f */
@@ -132,15 +135,9 @@ static const uint8_t k_bos_descr[57] = {
 
 static const uint8_t k_lang_descr[4] = { 4, USB_DESCR_TYP_STRING, 0x09, 0x04 };
 
-static const uint8_t k_manu_descr[] = {
+static const uint8_t k_ampcat_descr[] = {
     14, USB_DESCR_TYP_STRING,
     'A',0,'m',0,'p',0,'C',0,'a',0,'t',0
-};
-
-static const uint8_t k_prod_descr[] = {
-    32, USB_DESCR_TYP_STRING,
-    'A',0,'m',0,'p',0,'C',0,'a',0,'t',0,' ',0,
-    'U',0,'S',0,'B',0,'-',0,'C',0,' ',0,'P',0,'M',0
 };
 
 static uint8_t s_serial_descr[2 + 16 * 2];
@@ -401,7 +398,7 @@ void USBHS_IRQHandler(void)
                 s_descr_ptr = k_msos20_descr;
                 len = sizeof(k_msos20_descr);
             } else if (bReq == VENDOR_CODE_WEBUSB && wIndex == 0x0002u && wValue == 0x0001u) {
-                s_descr_ptr = k_webusb_url_descr;
+                s_descr_ptr = (const uint8_t *)&k_webusb_url_descr;
                 len = sizeof(k_webusb_url_descr);
             } else {
                 err = 1u;
@@ -450,8 +447,11 @@ void USBHS_IRQHandler(void)
                 case USB_DESCR_TYP_STRING:
                     switch (wValue & 0xFFu) {
                     case 0: s_descr_ptr = k_lang_descr;   len = sizeof(k_lang_descr);   break;
-                    case 1: s_descr_ptr = k_manu_descr;   len = sizeof(k_manu_descr);   break;
-                    case 2: s_descr_ptr = k_prod_descr;   len = sizeof(k_prod_descr);   break;
+                    case 1: /* Manufacturer */
+                    case 2: /* Product */
+                        s_descr_ptr = k_ampcat_descr;
+                        len = sizeof(k_ampcat_descr);
+                        break;
                     case 3: s_descr_ptr = s_serial_descr; len = sizeof(s_serial_descr); break;
                     default: err = 1u; break;
                     }
