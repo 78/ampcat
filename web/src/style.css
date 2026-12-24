@@ -163,7 +163,10 @@ body {
 .dot-off { background: var(--muted); opacity: 0.55; }
 .dot-on  { background: var(--accent); }
 
+.brand-title:hover { text-decoration: underline; }
+
 .brand-title {
+  text-decoration: none;
   font-size: 15px;
   font-weight: 600;
   color: var(--text-strong);

@@ -1,371 +1,386 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="zh-CN">
-<head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>AmpCat · 功耗测试仪</title>
-  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🐱</text></svg>" />
-</head>
-<body>
-  <div id="app">
-    <!-- Clean Top Bar -->
-    <header class="topbar">
-      <div class="brand">
-        <span class="brand-title">AmpCat</span>
-        <span id="attach-badge" class="pill-badge badge-muted conn-only hidden">空载</span>
-        <button id="ota-badge" class="pill-badge badge-ok badge-btn hidden" title="检测到新版本固件，点击在线升级">可升级</button>
-        <span id="ocp-flag" class="pill-badge badge-danger hidden">OCP 熔断</span>
-      </div>
-
-      <div class="header-actions">
-        <!-- Acquisition Start/Stop & Sample Rate (visible when connected) -->
-        <button id="btn-capture" class="btn btn-capture-stop conn-only hidden" title="停止采集后可切换 1k / 10k 采样率">■ 停止</button>
-
-        <div class="seg-group conn-only hidden" id="rate-group" title="停止采集后可切换采样率（均完整缓存最近 10 分钟）">
-          <button id="btn-rate-1k" class="seg-btn active" disabled>1k</button>
-          <button id="btn-rate-10k" class="seg-btn" disabled>10k</button>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>AmpCat · 开源 USB-C 功耗测试仪</title>
+    <meta
+      name="description"
+      content="用 AmpCat 测量 USB 设备和开发板的电流与功耗。在浏览器中查看实时波形、控制供电、调试串口，探索开源电路和 DIY 制作资料。"
+    />
+    <link rel="canonical" href="https://ampcat.io/" />
+    <link rel="icon" href="/ampcat.svg" />
+    <link rel="stylesheet" href="/src/home.css" />
+    <script type="module" src="/src/home.ts"></script>
+  </head>
+  <body>
+    <header>
+      <nav class="w">
+        <a class="logo" href="#home"
+          ><svg
+            viewBox="0 0 36 36"
+            fill="none"
+            stroke="#00766e"
+            stroke-width="2.6"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M4 21V5l9 6q5-2 10 0l9-6v16c0 15-28 15-28 0Z" />
+            <path d="M8 21h5l3-6 4 11 3-5h5" /></svg
+          >AmpCat</a
+        ><button class="menu" aria-expanded="false" aria-controls="navlinks">菜单</button>
+        <div class="navlinks" id="navlinks">
+          <a href="#cases">使用场景</a><a href="#hardware">硬件拆解</a><a href="#system">工作原理</a
+          ><a href="#make">自己做</a><a href="https://github.com/78/ampcat">GitHub ↗</a>
         </div>
-
-        <!-- Quick Power Rail Pills (visible when connected; 3.3V / 3.7V appear on Cat-Tail probe) -->
-        <div class="seg-group conn-only hidden" title="程控输出电压">
-          <button class="seg-btn pwr-btn active" data-vout="0">OFF</button>
-          <button class="seg-btn pwr-btn cattail-only hidden" data-vout="1">3.3V</button>
-          <button class="seg-btn pwr-btn cattail-only hidden" data-vout="2">3.7V</button>
-          <button class="seg-btn pwr-btn" data-vout="3">5.0V</button>
-        </div>
-
-        <!-- Quick Data Mux Pills (visible when connected) -->
-        <div class="seg-group conn-only hidden" title="D+ / D- 数据通路（Hi-Z 测深睡 · USB 透传 · UART 串口）">
-          <button class="seg-btn mux-btn active" data-mux="0">Hi-Z</button>
-          <button class="seg-btn mux-btn" data-mux="1">USB</button>
-          <button class="seg-btn mux-btn" data-mux="2">UART</button>
-        </div>
-
-        <!-- Theme Icon Popover -->
-        <div class="theme-wrap">
-          <button id="btn-theme" class="btn btn-icon" title="外观主题：跟随系统" aria-label="切换外观主题">
-            <svg id="icon-theme-auto" class="svg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <circle cx="12" cy="12" r="9"></circle>
-              <path d="M12 3a9 9 0 0 1 0 18z" fill="currentColor" stroke="none"></path>
-            </svg>
-            <svg id="icon-theme-light" class="svg-icon hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <circle cx="12" cy="12" r="4"></circle>
-              <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"></path>
-            </svg>
-            <svg id="icon-theme-dark" class="svg-icon hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
-            </svg>
-          </button>
-          <div id="theme-menu" class="popover-menu hidden">
-            <button class="popover-opt theme-opt active" data-theme="auto">
-              <svg class="svg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                <circle cx="12" cy="12" r="9"></circle>
-                <path d="M12 3a9 9 0 0 1 0 18z" fill="currentColor" stroke="none"></path>
-              </svg>
-              <span>跟随系统</span>
-            </button>
-            <button class="popover-opt theme-opt" data-theme="light">
-              <svg class="svg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
-                <circle cx="12" cy="12" r="4"></circle>
-                <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"></path>
-              </svg>
-              <span>浅色</span>
-            </button>
-            <button class="popover-opt theme-opt" data-theme="dark">
-              <svg class="svg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
-                <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
-              </svg>
-              <span>深色</span>
-            </button>
-          </div>
-        </div>
-
-        <button id="btn-settings" class="btn" title="设备设置、串口终端与固件升级">⚙ 设置</button>
-
-        <!-- Connected Device Dropdown (shown only when connected) -->
-        <div class="device-wrap conn-only hidden">
-          <button id="btn-device" class="btn device-btn" title="点击查看设备信息或断开连接">
-            <span class="status-dot dot-on"></span>
-            <span id="device-name-label">AmpCat</span>
-            <span class="caret">▾</span>
-          </button>
-          <div id="device-menu" class="popover-menu device-popover hidden">
-            <div class="device-popover-meta">
-              <div id="device-menu-title" class="device-popover-name">AmpCat</div>
-              <div id="device-menu-sub" class="device-popover-sub">v1.01 · 480M</div>
-            </div>
-            <div class="popover-sep"></div>
-            <button id="btn-disconnect" class="popover-opt popover-danger">断开连接</button>
-          </div>
-        </div>
-      </div>
+        <a class="btn on" href="/monitor/">进入 Monitor →</a>
+      </nav>
     </header>
-
-    <!-- Disconnected Welcome / Connect Guidance View -->
-    <main id="welcome-view" class="welcome-view">
-      <div class="welcome-card">
-        <div class="welcome-icon">
-          <svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-            <rect x="6" y="10" width="36" height="28" rx="6"></rect>
-            <path d="M11 26h6l3-9 5 15 4-9h8"></path>
-          </svg>
+    <main id="home">
+      <div class="hero">
+        <div class="w">
+          <div class="intro">
+            <div>
+              <span class="label">AMPCAT　/　开源 USB-C 功耗测试仪</span>
+              <h1>从休眠到唤醒，<br />看清每一次耗电。</h1>
+              <p>
+                直连 USB
+                设备测功耗，或用猫尾线给开发板供电。在浏览器里对照电流波形和串口日志，找到耗电的原因。
+              </p>
+              <div class="btns">
+                <a class="btn on" href="#cases">看看怎么用 ↓</a><a class="btn" href="#make">DIY 制作指南</a>
+              </div>
+            </div>
+            <figure>
+              <div>
+                <img
+                  width="1600"
+                  height="765"
+                  style="height: auto"
+                  fetchpriority="high"
+                  src="/images/ampcat.webp"
+                  alt="银色 AmpCat 外壳，猫咪图案朝向指示灯"
+                />
+              </div>
+              <figcaption>外壳设计渲染　·　含公头全长 47.3 mm</figcaption>
+            </figure>
+          </div>
+          <div class="stats">
+            <div><b>µA / mA / A</b><small>三档自动切换</small></div>
+            <div><b>1 / 10 kSPS</b><small>两档波形采样率</small></div>
+            <div><b>WebUSB</b><small>桌面 Chrome 或 Edge</small></div>
+            <div><b>USB / UART / Hi-Z</b><small>数据透传、串口与高阻模式</small></div>
+          </div>
         </div>
-        <h1 class="welcome-title">连接 AmpCat 功耗测试仪</h1>
-        <p id="welcome-desc" class="welcome-desc">
-          将 AmpCat 插入电脑 USB-C 接口，点击下方按钮即可免驱直连（480 Mbps WebUSB，三档自动换挡，10 分钟全量缓存）。
-        </p>
-        <div class="welcome-actions">
-          <button id="btn-connect" class="btn btn-primary btn-lg">连接设备</button>
+      </div>
+      <section class="w" id="cases">
+        <span class="label">01　/　USE CASES</span>
+        <h2>两种接法，怎么选？</h2>
+        <div class="usegrid">
+          <article>
+            <svg viewBox="0 0 500 205" role="img" aria-label="电脑连接 AmpCat，经过一根 USB-C 线连接小风扇">
+              <defs>
+                <g id="source">
+                  <rect x="27" y="51" width="114" height="79" rx="7" fill="#203948" />
+                  <rect x="32" y="56" width="104" height="69" rx="3" fill="#10303b" />
+                  <path stroke="#224650" d="M32 73h104M32 90h104M32 107h104M58 56v69M84 56v69M110 56v69" />
+                  <path
+                    fill="none"
+                    stroke="#60e7ce"
+                    stroke-width="2"
+                    stroke-linejoin="round"
+                    d="M37 106h15l2-15 3 7 4-29 4 24 4-13 5 17 4-3 2 12h18l3-30 3 12 5-3 2 20h20"
+                  />
+                  <path d="M27 130h114l15 9c0 3-2 5-6 5H18q-6 0-6-5Z" fill="#a9bbc4" />
+                  <path fill="#d5dfe3" d="M27 130h114l15 9H12Z" />
+                  <rect x="141" y="87" width="20" height="15" rx="2" fill="#899eaa" />
+                  <rect x="154" y="74" width="110" height="44" rx="7" fill="#98adb8" />
+                  <rect x="154" y="71" width="110" height="43" rx="7" fill="#d7e1e6" stroke="#b2c2c8" />
+                  <circle cx="171" cy="93" r="5" fill="#05b7a3" />
+                  <text x="184" y="98" font-weight="700" font-size="16">AmpCat</text>
+                  <text x="82" y="177">电脑</text>
+                  <text x="210" y="177">AmpCat</text>
+                </g>
+              </defs>
+              <use href="#source" />
+              <path d="M276 93h15c32 0 13 41 48 41h49" fill="none" stroke="#344f5e" stroke-width="7" />
+              <rect x="263" y="83" width="23" height="20" rx="3" fill="#173341" />
+              <rect x="375" y="126" width="21" height="16" rx="3" fill="#173341" />
+              <rect x="395" y="123" width="69" height="21" rx="6" fill="#9fb6be" />
+              <path d="M429 106v20" stroke="#9fb6be" stroke-width="13" />
+              <circle cx="429" cy="79" r="44" fill="#f5fafb" stroke="#73919e" stroke-width="3" />
+              <g fill="#48ac9e">
+                <path id="blade" d="M429 79q-30-36-1-34 25 0 1 34" />
+                <use href="#blade" transform="rotate(120 429 79)" />
+                <use href="#blade" transform="rotate(240 429 79)" />
+              </g>
+              <circle cx="429" cy="79" r="8" fill="#0d635c" />
+              <text x="429" y="177">USB 负载</text>
+              <text class="anno" x="329" y="74">USB-C</text>
+            </svg>
+            <div class="casebody">
+              <span class="label">A　/　USB 直连</span>
+              <h3>一台 USB 小风扇，各档耗电多少？</h3>
+              <p>
+                把支持 5 V 供电的 USB-C 设备接到 AmpCat 输出口。打开
+                Monitor，观察启动瞬间的电流峰值，再切换风速，比较各档的稳定功耗。
+              </p>
+              <a class="link" href="/monitor/">进入 Monitor 看波形 →</a>
+            </div>
+          </article>
+          <article>
+            <svg
+              viewBox="0 0 500 205"
+              role="img"
+              aria-label="电脑连接 AmpCat，再通过猫尾线的供电、地、收发四根杜邦线连接开发板"
+            >
+              <use href="#source" />
+              <rect x="390" y="39" width="84" height="109" rx="7" fill="#175957" />
+              <rect
+                x="417"
+                y="69"
+                width="39"
+                height="41"
+                rx="2"
+                fill="#102731"
+                stroke="#89a9a6"
+                stroke-width="3"
+              />
+              <path
+                stroke="#b5d3d0"
+                stroke-width="3"
+                d="M423 68v-7m9 7v-7m9 7v-7m9 7v-7m-27 50v7m9-7v7m9-7v7m9-7v7"
+              />
+              <g fill="#ccdddc">
+                <circle cx="400" cy="49" r="4" />
+                <circle cx="464" cy="49" r="4" />
+                <circle cx="400" cy="138" r="4" />
+                <circle cx="464" cy="138" r="4" />
+              </g>
+              <g stroke-width="4" fill="none">
+                <path stroke="#c65046" d="M280 86C324 86 309 63 371 63" />
+                <path stroke="#324351" d="M280 91C324 91 309 83 371 83" />
+                <path stroke="#147cb5" d="M280 96C324 96 309 103 371 103" />
+                <path stroke="#cc8520" d="M280 101C324 101 309 123 371 123" />
+              </g>
+              <rect x="263" y="80" width="25" height="27" rx="3" fill="#173341" />
+              <g fill="#243946">
+                <rect id="pin" x="367" y="57" width="34" height="12" rx="2" />
+                <use href="#pin" y="20" />
+                <use href="#pin" y="40" />
+                <use href="#pin" y="60" />
+              </g>
+              <text class="anno" x="325" y="43">猫尾线</text>
+              <text x="432" y="177">开发板</text>
+            </svg>
+            <div class="casebody">
+              <span class="label">B　/　猫尾线 · USB-C 转杜邦线</span>
+              <h3>开发板为什么频繁唤醒？</h3>
+              <p>
+                用猫尾线接到开发板，选择匹配的 3.3 V 或 3.7 V
+                档模拟电池供电。边测电流和功耗，边看串口日志。点击一条日志，跳到对应的波形，看看是哪段程序唤醒了设备。
+              </p>
+              <a class="link" id="tail-link" href="#tail">查看 DIY 接线与串口调试 ↓</a>
+            </div>
+          </article>
         </div>
-        <button id="btn-welcome-ota" class="link-btn">设备处于 Bootloader 模式？点此刷入固件恢复</button>
+        <details id="tail">
+          <summary>自己做一条猫尾线，怎么接？</summary>
+          <div class="tailgrid">
+            <div>
+              <h3>四线手动连接，或加上自动识别</h3>
+              <p>
+                <b>手动模式</b>　断电后剪取带 USB-C 公头的四芯数据线，确认 CC 未触发接入，SBU 可悬空。把
+                VBUS、GND、D+、D− 接到杜邦线。Monitor 即使显示「CC 未接入」，也可手动选择 3.3 V 或 3.7
+                V，再切到 UART。
+              </p>
+              <p>
+                <b>自动识别</b>　使用专用插头或转接板，CC 和 VCONN 悬空，SBU1、SBU2
+                接地。识别后先保持断电，手动选压后会从 Hi-Z 自动切到 UART。
+              </p>
+              <p>
+                <b>换线前先切 Hi-Z，再选 OFF。</b>
+                普通四线的插拔可能不会触发自动断电。断电后用万用表核对通断，不按线色猜引脚。改装线只插 AmpCat
+                输出口，先空载核对电压，关断后再接板。若识别为标准 USB-C，可能自动输出 5 V，请勿接低压目标板。
+              </p>
+            </div>
+            <div>
+              <table>
+                <thead>
+                  <tr>
+                    <th>猫尾线</th>
+                    <th>开发板</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td>VOUT</td>
+                    <td>匹配电压的电源输入</td>
+                  </tr>
+                  <tr>
+                    <td>GND</td>
+                    <td>GND</td>
+                  </tr>
+                  <tr>
+                    <td>RX（D+）</td>
+                    <td>TX</td>
+                  </tr>
+                  <tr>
+                    <td>TX（D−）</td>
+                    <td>RX</td>
+                  </tr>
+                </tbody>
+              </table>
+              <p>
+                按 3.3 V 串口电平连接。测整板功耗时断开原电池和其他电源，仅由 AmpCat
+                供电。若目标板已有供电，只调试串口时请把 VOUT 留空。
+              </p>
+            </div>
+          </div>
+          <div class="casehint">
+            <b>串口调试与烧录</b>
+            <p>
+              在 Monitor 中选择 UART，在「设置 →
+              串口终端」匹配波特率，即可看日志、发命令。目标板串口烧录需要适配芯片的下载协议和启动方式，当前
+              Monitor 尚未提供这项功能。
+            </p>
+          </div>
+        </details>
+      </section>
+      <section id="hardware" class="w">
+        <span class="label">02　/　INSIDE AMPCAT</span>
+        <div class="flex">
+          <h2>拆开这只小猫</h2>
+          <div class="tabs" id="gallery" aria-label="查看不同硬件视图"></div>
+        </div>
+        <div class="viewer">
+          <button aria-label="放大当前图片" id="enlarge">
+            <img id="pic" loading="lazy" src="/images/assembly.webp" alt="AmpCat 外壳拆解示意图" />
+          </button>
+          <div class="desc" aria-live="polite">
+            <span class="label" id="rev"></span>
+            <h3 id="caption"></h3>
+            <p id="notes"></p>
+            <button class="link" id="full">放大查看 ↗</button>
+          </div>
+        </div>
+      </section>
+      <section class="night" id="system">
+        <div class="w">
+          <span class="label">03　/　SIGNAL FLOW</span>
+          <div class="flex">
+            <h2>电流怎样变成波形？</h2>
+            <div id="paths" class="tabs"><button>供电</button><button>测量</button><button>通信</button></div>
+          </div>
+          <p>以开发板从休眠中唤醒为例。选择一条路径，看看 AmpCat 在做什么。</p>
+          <div class="flow">
+            <div class="row">
+              <b>电脑<br />USB-C</b>→<b>程控<br />电源</b>→<b>三档<br />采样电阻</b>→<b>被测<br />开发板</b>
+            </div>
+            <div class="row">
+              <b>采样电阻<br />两端压差</b>→<b>电流检测<br />放大器</b>→<b>主控<br />ADC</b>→<b
+                >WebUSB<br />波形</b
+              >
+            </div>
+            <div class="row">
+              <b>电脑<br />USB</b>↔<b>USB<br />集线器</b>↔<b>数据<br />切换开关</b>↔<b>开发板<br />USB</b>
+            </div>
+          </div>
+          <p id="explain" aria-live="polite"></p>
+        </div>
+      </section>
+      <section class="w schem" id="sch">
+        <div>
+          <span class="label">04　/　SCHEMATIC　·　P1</span>
+          <h2>沿着框图读原理图</h2>
+          <p>想知道微小电流是怎么测出来的？先看第 3 区的采样电路，再到第 4 区找主控的 ADC 输入。</p>
+          <a class="btn" href="https://github.com/78/ampcat/tree/v1.0/hardware/v1.0/ampcat"
+            >查看 v1.0 EDA 工程 ↗</a
+          >
+          <p>
+            <small
+              >下载完整项目，用嘉立创 EDA 专业版打开主板工程，选择原理图
+              P1。下列编号对应图上的七个功能区。</small
+            >
+          </p>
+        </div>
+        <div>
+          <details>
+            <summary>01　USB-C 接口与集线器</summary>
+            <p>从电脑端的公头开始，找出 CH334F 分给主控和下游设备的两路 USB 连接。</p>
+          </details>
+          <details>
+            <summary>02　内部供电与电压基准</summary>
+            <p>顺着两路稳压电路，区分数字电路和模拟前端使用的电源，再找到参考电压和指示灯。</p>
+          </details>
+          <details open>
+            <summary>03　三档电流采样</summary>
+            <p>
+              比较三个量程使用的采样电阻。电流很小时，较大的电阻能产生更容易测量的压差。电流增大后，切换到较小的电阻可减小压降。
+            </p>
+          </details>
+          <details>
+            <summary>04　主控与烧录接口</summary>
+            <p>对照 CH32V305 的 ADC 输入和量程控制引脚，再找到首次烧录用的 SWD 触点。</p>
+          </details>
+          <details>
+            <summary>05　输出电压与放电</summary>
+            <p>查看直通供电和稳压供电的选择方式，以及断电时如何释放残留电荷。</p>
+          </details>
+          <details>
+            <summary>06　USB 与串口切换</summary>
+            <p>沿着 D+、D− 看数据线如何在 USB 透传、UART 和高阻模式之间切换。</p>
+          </details>
+          <details>
+            <summary>07　电源互锁</summary>
+            <p>对照两路控制信号，查看逻辑电路如何避免两路电源同时接通。</p>
+          </details>
+        </div>
+      </section>
+      <div class="soft">
+        <section id="make" class="w">
+          <span class="label">05　/　GET AMPCAT</span>
+          <h2>从制作到第一次测量</h2>
+          <div class="grid choices">
+            <article class="card">
+              <h3>DIY 主板　·　v1.0</h3>
+              <p>主板已实板验证。四层板，厚 0.8 mm，双面贴片。请使用同一版本的生产文件。</p>
+              <ol>
+                <li>核对 Gerber、BOM 和贴片坐标。</li>
+                <li>打样、贴片、分板并检查焊接。</li>
+                <li>首次通过 SWD 烧录引导程序，再刷入固件。</li>
+                <li>连接 Monitor，验证测量后再试装外壳。</li>
+              </ol>
+              <div class="btns">
+                <a class="btn on" href="https://github.com/78/ampcat/tree/v1.0/hardware/v1.0">制作指南 ↗</a
+                ><a class="link" href="https://github.com/78/ampcat/tree/v1.0/hardware/v1.0/production"
+                  >生产文件 ↗</a
+                ><a class="link" href="https://github.com/78/ampcat/tree/v1.0/enclosure/v1.0">外壳图纸 ↗</a>
+              </div>
+            </article>
+            <div class="card">
+              <h3>已经有 AmpCat？</h3>
+              <p>在桌面版 Chrome 或 Edge 中使用 Monitor，无需安装专用软件。</p>
+              <ol>
+                <li>将 AmpCat 插入电脑，打开 Monitor。</li>
+                <li>点击「连接设备」，在弹窗中选择 AmpCat。</li>
+                <li>接入被测设备，按接线方式选择供电电压。</li>
+                <li>按空格暂停波形，滚轮放大，查看电流峰值。</li>
+              </ol>
+              <div class="btns">
+                <a class="btn on" href="/monitor/">进入 Monitor →</a
+                ><a class="link" href="#cases">查看接线方式 ↑</a>
+              </div>
+            </div>
+          </div>
+        </section>
       </div>
     </main>
-
-    <!-- Connected Workspace (Waveform + Bottom Measurement Dock) -->
-    <div id="workspace-view" class="workspace-view hidden">
-      <!-- Main Eye-Friendly Waveform Scope -->
-      <section class="scope-panel">
-        <div class="scope-toolbar">
-          <div class="scope-toolbar-left">
-          <span class="ctrl-label">时间视野</span>
-          <div class="seg-group" id="span-presets" title="时间视野 (快捷键 1–7)">
-              <button class="seg-btn span-btn" data-sec="1" title="快捷键 1">1s</button>
-              <button class="seg-btn span-btn" data-sec="3" title="快捷键 2">3s</button>
-              <button class="seg-btn span-btn active" data-sec="10" title="快捷键 3">10s</button>
-              <button class="seg-btn span-btn" data-sec="30" title="快捷键 4">30s</button>
-              <button class="seg-btn span-btn" data-sec="60" title="快捷键 5">1m</button>
-              <button class="seg-btn span-btn" data-sec="300" title="快捷键 6">5m</button>
-              <button class="seg-btn span-btn" data-sec="600" title="快捷键 7">10m</button>
-            </div>
-
-            <div class="seg-group">
-              <button id="btn-scale-lin" class="seg-btn active" title="快捷键 L">线性</button>
-              <button id="btn-scale-log" class="seg-btn" title="快捷键 L">对数</button>
-            </div>
-
-            <div class="seg-group">
-              <button id="btn-tool-pan" class="seg-btn active" title="直接拖动左右平移历史（按住 Shift 拖动可框选）">平移</button>
-              <button id="btn-tool-sel" class="seg-btn" title="直接拖动框选测量区间">框选</button>
-            </div>
-
-            <label class="live-switch" title="开启后实时跟随最新波形；拖动画面自动关闭 (快捷键 空格 / R)">
-              <input type="checkbox" id="chk-live" checked />
-              <span class="switch-track"><span class="switch-thumb"></span></span>
-              <span id="lbl-live-text" class="live-switch-label">实时</span>
-            </label>
-          </div>
-
-          <div class="scope-toolbar-right">
-            <span id="scope-stats" class="scope-stats">拖动平移 · Shift框选 · 1–7切视野</span>
-            <button id="btn-csv" class="btn btn-sm" title="导出当前视野（或框选区间）波形为 CSV" disabled>导出 CSV</button>
-          </div>
-        </div>
-
-        <div class="canvas-wrap">
-          <canvas id="scope-canvas"></canvas>
-          <div id="scope-tooltip" class="scope-tooltip hidden"></div>
-        </div>
-      </section>
-
-      <!-- Bottom Summary Measurement Dock -->
-      <section class="metrics-grid">
-        <div class="metric-card metric-primary">
-          <div class="metric-label">
-            <span id="lbl-avg-title">平均电流</span>
-          </div>
-          <div id="val-avg" class="metric-value">--</div>
-        </div>
-
-        <div class="metric-card" title="峰值：当前视野最高尖峰；静默底流：自动剔除 WiFi/BLE 波峰与瞬态毛刺后的波谷均值（P5–P25），无需手动框选波谷">
-          <div class="metric-label">
-            <span>峰值 / 静默底流</span>
-            <span id="range-pill" class="mini-tag">--</span>
-          </div>
-          <div id="val-minmax" class="metric-value metric-value-sm">-- / --</div>
-        </div>
-
-        <div class="metric-card">
-          <div class="metric-label">
-            <span>平均功率</span>
-            <span id="lbl-vbus" class="mini-tag">-- V</span>
-          </div>
-          <div id="val-power" class="metric-value metric-value-sm">--</div>
-        </div>
-
-        <div class="metric-card">
-          <div class="metric-label">
-            <span id="lbl-energy-title">累计电量</span>
-          </div>
-          <div id="val-charge" class="metric-value metric-value-sm">--</div>
-        </div>
-
-        <div class="metric-card">
-          <div class="metric-label">
-            <span id="lbl-dt-title">视野时长</span>
-            <span id="lbl-sel-esc" class="mini-tag hidden">Esc 取消</span>
-          </div>
-          <div id="val-dt" class="metric-value metric-value-sm">--</div>
-        </div>
-      </section>
-    </div>
-  </div>
-
-  <!-- Unified Settings Modal Dialog -->
-  <div id="modal-backdrop" class="modal-backdrop hidden">
-    <div id="dlg-settings" class="modal modal-wide hidden" role="dialog" aria-modal="true">
-      <div class="modal-header">
-        <div class="modal-tabs" role="tablist">
-          <button class="modal-tab active" data-tab="tab-general">常规设置</button>
-          <button class="modal-tab" data-tab="tab-uart">串口终端</button>
-          <button class="modal-tab" data-tab="tab-ota">
-            <span>固件升级</span>
-            <span id="tab-ota-dot" class="tab-dot hidden"></span>
-          </button>
-        </div>
-        <button class="modal-close" title="关闭 (Esc)">✕</button>
-      </div>
-
-      <!-- Tab 1: General Hardware & Protection -->
-      <div id="tab-general" class="modal-body tab-pane">
-        <div class="form-row">
-          <div>
-            <div class="form-title">插入自动上 5V</div>
-            <div class="form-desc">检测到标准 USB-C 设备插入时自动开启 5.0V 供电与 USB 透传（猫尾线始终安全锁 0V）</div>
-          </div>
-          <label class="toggle-inline">
-            <input type="checkbox" id="chk-auto5v" checked />
-            <span>启用</span>
-          </label>
-        </div>
-
-        <div class="form-row">
-          <div>
-            <div class="form-title">过流保护（电子保险丝 OCP）</div>
-            <div class="form-desc">电流持续超限约 2 ms 立即切断输出，保护被测板</div>
-          </div>
-          <select id="sel-ocp" class="ctrl-select">
-            <option value="0">关闭</option>
-            <option value="100">100 mA</option>
-            <option value="200">200 mA</option>
-            <option value="500">500 mA</option>
-            <option value="1000">1000 mA</option>
-            <option value="2000">2000 mA</option>
-            <option value="3000" selected>3000 mA</option>
-          </select>
-        </div>
-
-        <div class="form-row">
-          <div>
-            <div class="form-title">采流量程</div>
-            <div class="form-desc">日常保持自动三档无缝切换；特殊测试可手动锁定单档</div>
-          </div>
-          <select id="sel-range" class="ctrl-select">
-            <option value="255" selected>自动三档</option>
-            <option value="0">锁定 µA (100Ω)</option>
-            <option value="1">锁定 mA (1Ω)</option>
-            <option value="2">锁定 A (20mΩ)</option>
-          </select>
-        </div>
-
-        <div class="form-row">
-          <div>
-            <div class="form-title">三档归零校准</div>
-            <div class="form-desc">请在空载（0V 或未接负载）下执行，零点偏移将永久写入片内校准 Flash</div>
-          </div>
-          <button id="btn-cal-zero" class="btn" disabled>执行归零校准</button>
-        </div>
-
-        <div class="form-row">
-          <div>
-            <div class="form-title">板载猫爪状态灯亮度</div>
-            <div class="form-desc">默认 0% 无光污染（过流告警、猫尾线选压及 OTA 升级仍会柔和提示）</div>
-          </div>
-          <div class="ctrl-block">
-            <input type="range" id="rng-led" min="0" max="100" value="0" style="width:120px" />
-            <span id="lbl-led-val" class="mini-tag">0%</span>
-          </div>
-        </div>
-      </div>
-
-      <!-- Tab 2: UART4 Console -->
-      <div id="tab-uart" class="modal-body tab-pane hidden">
-        <div class="form-row">
-          <div>
-            <div class="form-title">UART4 波特率</div>
-            <div class="form-desc">在顶栏切换数据通路至 UART 模式后生效</div>
-          </div>
-          <select id="sel-baud" class="ctrl-select">
-            <option value="115200" selected>115200</option>
-            <option value="460800">460800</option>
-            <option value="921600">921600</option>
-            <option value="2000000">2000000</option>
-          </select>
-        </div>
-
-        <div class="modal-console">
-          <div class="drawer-console-bar">
-            <span class="ctrl-label">系统事件 &amp; UART4 实时日志（点击行自动跳到对应波形时刻）</span>
-            <button id="btn-clear-log" class="btn btn-sm">清空</button>
-          </div>
-          <div id="event-log" class="event-log"></div>
-          <div class="uart-tx-bar">
-            <input id="uart-tx-input" type="text" placeholder="向目标板 UART4_TX 发送命令（回车发送）..." disabled />
-            <button id="btn-uart-send" class="btn btn-sm" disabled>发送</button>
-          </div>
-        </div>
-      </div>
-
-      <!-- Tab 3: WebUSB OTA Firmware Upgrade -->
-      <div id="tab-ota" class="modal-body tab-pane hidden">
-        <div class="ota-info-box">
-          <div class="ota-ver-row">
-            <span class="ctrl-label">设备当前版本</span>
-            <span id="ota-cur-ver" class="ota-ver-val">未连接</span>
-          </div>
-          <div class="ota-ver-row">
-            <span class="ctrl-label">线上最新版本</span>
-            <span id="ota-latest-ver" class="ota-ver-val">检查中…</span>
-          </div>
-          <div id="ota-notes" class="form-desc"></div>
-        </div>
-
-        <div id="ota-progress-wrap" class="ota-progress-wrap hidden">
-          <div class="ota-progress-track">
-            <div id="ota-progress-bar" class="ota-progress-bar" style="width: 0%"></div>
-          </div>
-          <div id="ota-status-text" class="form-desc">准备中…</div>
-        </div>
-
-        <div class="form-row">
-          <div>
-            <div class="form-title">从本站一键在线升级</div>
-            <div class="form-desc">自动切换至防变砖 Bootloader、校验 CRC32 并保留片内校准参数（约 1 秒）</div>
-          </div>
-          <button id="btn-ota-online" class="btn btn-primary" disabled>立即升级</button>
-        </div>
-
-        <div id="ota-picker-row" class="form-row hidden">
-          <div>
-            <div class="form-title">需要授权 Bootloader 设备</div>
-            <div class="form-desc">点击右侧按钮并在浏览器弹窗中选中「AmpCat Bootloader」即可继续写入</div>
-          </div>
-          <button id="btn-ota-pick" class="btn btn-primary">选择 Bootloader</button>
-        </div>
-
-        <div class="form-row">
-          <div>
-            <div class="form-title">本地固件文件刷入（离线 / 救砖）</div>
-            <div class="form-desc">手动选择编译好的 <code>ampcat_firmware.bin</code> 直接刷入设备</div>
-          </div>
-          <div>
-            <input type="file" id="inp-ota-file" accept=".bin" class="hidden" />
-            <button id="btn-ota-local" class="btn">选择 .bin…</button>
-          </div>
-        </div>
-      </div>
-    </div>
-  </div>
-
-  <script type="module" src="/src/main.ts"></script>
-</body>
+    <footer class="w">
+      <b>AmpCat</b><small>开源 USB-C 功耗测试仪</small
+      ><a class="link" href="https://github.com/78/ampcat">GitHub ↗</a>
+    </footer>
+    <dialog id="zoom" aria-label="放大硬件图片"><button>关闭 ×</button><img alt="" /></dialog>
+  </body>
 </html>
