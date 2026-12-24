@@ -1,22 +1,22 @@
 import {
   AMPCAT_PID,
   AMPCAT_VID,
-  BlackboxEntry,
+  type BlackboxEntry,
   CMD,
   CTRL_REQ_M0,
   CTRL_REQ_M1,
   CTRL_RSP_M0,
   CTRL_RSP_M1,
   decodeBlackboxCurrentUa,
-  DeviceInfo,
+  type DeviceInfo,
   EP_CTRL_IN,
   EP_CTRL_OUT,
   EP_STREAM_IN,
-  EventPacket,
+  type EventPacket,
   parseAsyncPacket,
   parseInfoPayload,
-  StreamPacket,
-} from './protocol';
+  type StreamPacket,
+} from './protocol.ts';
 
 /* Minimal WebUSB ambient types so tsc works without external @types packages */
 export interface USBDeviceFilter {
@@ -68,7 +68,7 @@ export class AmpCatWebUSB {
   public onStream?: (pkt: StreamPacket) => void;
   public onEvent?: (pkt: EventPacket) => void;
   public onDisconnect?: () => void;
-  public onAutoConnect?: () => void;
+  public onDeviceAvailable?: (dev: USBDevice) => void;
 
   private isAppDevice(d: USBDevice): boolean {
     if (d.vendorId !== AMPCAT_VID || d.productId !== AMPCAT_PID) return false;
@@ -86,14 +86,9 @@ export class AmpCatWebUSB {
           this.onDisconnect?.();
         }
       });
-      navigator.usb.addEventListener('connect', async (ev) => {
+      navigator.usb.addEventListener('connect', (ev) => {
         if (!this.manualDisconnect && !this.device && this.isAppDevice(ev.device)) {
-          try {
-            await this.openDevice(ev.device);
-            this.onAutoConnect?.();
-          } catch {
-            // ignore transient connect races
-          }
+          this.onDeviceAvailable?.(ev.device);
         }
       });
     }
@@ -111,35 +106,58 @@ export class AmpCatWebUSB {
     return this.device?.productName?.trim() || 'AmpCat';
   }
 
-  public async tryAutoReconnect(): Promise<boolean> {
-    if (!navigator.usb) return false;
-    const devices = await navigator.usb.getDevices();
-    const match = devices.find((d) => this.isAppDevice(d));
-    if (!match) return false;
+  public async tryAutoReconnect(available?: USBDevice): Promise<boolean> {
+    if (!navigator.usb || this.manualDisconnect) return false;
+    const match = available ?? (await navigator.usb.getDevices()).find(d => this.isAppDevice(d));
+    if (!match || !this.isAppDevice(match)) return false;
     await this.openDevice(match);
     return true;
   }
 
-  public async connect(): Promise<void> {
+  public async connect(): Promise<boolean> {
     if (!navigator.usb) {
       throw new Error('当前浏览器不支持 WebUSB，请使用 Chrome 或 Edge 打开。');
     }
     this.manualDisconnect = false;
-    const dev = await navigator.usb.requestDevice({
-      filters: [{ vendorId: AMPCAT_VID, productId: AMPCAT_PID }],
-    });
+    let dev: USBDevice;
+    try {
+      dev = await navigator.usb.requestDevice({
+        filters: [{ vendorId: AMPCAT_VID, productId: AMPCAT_PID }],
+      });
+    } catch (err) {
+      // Only NotFoundError from the picker means the user made no selection.
+      if (err instanceof Error && err.name === 'NotFoundError') return false;
+      throw err;
+    }
     if (!this.isAppDevice(dev)) {
       throw new Error('当前设备处于 Bootloader 模式，请等待进入正式固件后再连接。');
     }
     await this.openDevice(dev);
+    return true;
   }
 
   private async openDevice(dev: USBDevice): Promise<void> {
-    await dev.open();
-    if (!dev.configuration) {
-      await dev.selectConfiguration(1);
+    try {
+      await dev.open();
+      if (!dev.configuration) {
+        await dev.selectConfiguration(1);
+      }
+      await dev.claimInterface(0);
+    } catch (cause) {
+      // Only close our handle. The interface may belong to another application.
+      if (dev.opened) await dev.close().catch(() => {});
+      const name = cause instanceof Error ? cause.name : '';
+      if (name === 'NotFoundError') {
+        throw new Error('设备已断开，请重新插入 AmpCat 后再试。', { cause });
+      }
+      if (name === 'SecurityError' || name === 'NotAllowedError') {
+        throw new Error('无法访问 AmpCat。请检查 USB 访问权限，并确认其他浏览器或程序已断开连接。', { cause });
+      }
+      throw new Error(
+        '无法连接 AmpCat，设备可能正被其他浏览器、标签页或程序占用。请在原窗口的设备菜单中选择「断开连接」，或关闭占用它的程序后重试。',
+        { cause },
+      );
     }
-    await dev.claimInterface(0);
     this.device = dev;
     this.startReadLoop();
   }

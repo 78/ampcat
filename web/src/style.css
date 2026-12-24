@@ -301,6 +301,8 @@ body {
 /* Disconnected Welcome Guidance View */
 .welcome-view {
   flex: 1;
+  min-height: 0;
+  overflow: auto;
   display: grid;
   place-items: center;
   padding: 24px;
@@ -348,6 +350,21 @@ body {
   line-height: 1.6;
   color: var(--muted);
   max-width: 350px;
+}
+
+.connect-error:empty { display: none; }
+
+.connect-error {
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid var(--badge-warn-bd);
+  border-radius: 8px;
+  background: var(--badge-warn-bg);
+  color: var(--text-strong);
+  font-size: 13px;
+  line-height: 1.65;
+  text-align: left;
+  overflow-wrap: anywhere;
 }
 
 .welcome-actions {

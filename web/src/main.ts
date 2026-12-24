@@ -320,15 +320,51 @@ async function stopCapture(): Promise<void> {
   }
 }
 
+const connectButton = $<HTMLButtonElement>('btn-connect');
+const connectError = $('connect-error');
+
+function showConnectionError(err: unknown): void {
+  const message = err instanceof Error ? err.message : String(err);
+  const detail = err instanceof Error && err.cause ? err.cause : err;
+  appendLog(0, 'sys', `[USB] ${detail}`);
+  connectError.textContent = err instanceof DOMException
+    ? '无法访问 USB 设备，请检查浏览器的 USB 权限后重试。'
+    : message || '连接失败，请重新插入 AmpCat 后重试。';
+}
+
 async function onConnected(): Promise<void> {
-  setConnectedState(true);
   try {
     const info = await usb.getInfo();
     syncUiFromInfo(info);
-    appendLog(info.uptimeMs, 'sys', `[USB] 已连接 ${usb.getDeviceName()} v${info.fwVersion} (${info.usbHs ? '480M HS' : '12M FS'})`);
     await startCapture();
+    connectError.textContent = '';
+    setConnectedState(true);
+    appendLog(info.uptimeMs, 'sys', `[USB] 已连接 ${usb.getDeviceName()} v${info.fwVersion} (${info.usbHs ? '480M HS' : '12M FS'})`);
+  } catch (cause) {
+    await usb.disconnect();
+    usb.setAutoReconnect(true);
+    setConnectedState(false);
+    throw new Error('已打开 AmpCat，但无法开始采集。请重新插入设备后重试。', { cause });
+  }
+}
+
+// The picker, page load and USB plug-in event can overlap. Only one may claim
+// the interface at a time. OTA manages its own reconnect loop while flashing.
+async function connectMonitor(source: 'picker' | 'startup' | USBDevice): Promise<void> {
+  if (connectButton.disabled || usb.isConnected() || otaBusy) return;
+  connectButton.disabled = true;
+  connectButton.textContent = '正在连接…';
+  connectError.textContent = '';
+  try {
+    const opened = source === 'picker'
+      ? await usb.connect()
+      : await usb.tryAutoReconnect(source === 'startup' ? undefined : source);
+    if (opened) await onConnected();
   } catch (err) {
-    appendLog(0, 'sys', `[ERR] ${(err as Error).message}`);
+    showConnectionError(err);
+  } finally {
+    connectButton.disabled = false;
+    connectButton.textContent = connectError.textContent ? '重新连接' : '连接设备';
   }
 }
 
@@ -336,7 +372,7 @@ usb.onDisconnect = () => {
   setConnectedState(false);
   appendLog(0, 'sys', '[USB] 设备已断开');
 };
-usb.onAutoConnect = () => void onConnected();
+usb.onDeviceAvailable = (dev) => void connectMonitor(dev);
 
 usb.onStream = (pkt: StreamPacket) => {
   if (!capturing) return;
@@ -415,14 +451,7 @@ $('chk-live').addEventListener('change', () => {
 });
 
 /* ---------------- Main Controls ---------------- */
-$('btn-connect').addEventListener('click', async () => {
-  try {
-    await usb.connect();
-    await onConnected();
-  } catch (err) {
-    appendLog(0, 'sys', `[ERR] ${(err as Error).message}`);
-  }
-});
+connectButton.addEventListener('click', () => void connectMonitor('picker'));
 
 $('btn-disconnect').addEventListener('click', async () => {
   closeDeviceMenu();
@@ -671,6 +700,9 @@ async function finishFlashOnBootloader(blDev: USBDevice, bin: Uint8Array): Promi
   $('ota-picker-row').classList.add('hidden');
 
   usb.setAutoReconnect(true);
+  connectError.textContent = '';
+  connectButton.textContent = '连接设备';
+  let reconnectError: unknown;
   // Wait up to 4s for new App to enumerate and reconnect cleanly
   for (let i = 0; i < 20; i++) {
     await new Promise((r) => setTimeout(r, 200));
@@ -681,15 +713,19 @@ async function finishFlashOnBootloader(blDev: USBDevice, bin: Uint8Array): Promi
         await onConnected();
         break;
       }
-    } catch {
-      // still enumerating
+    } catch (err) {
+      reconnectError = err;
     }
+  }
+  if (!lastInfo && reconnectError) {
+    showConnectionError(reconnectError);
+    connectButton.textContent = '重新连接';
   }
   setOtaProgress({
     phase: 'done',
     message: lastInfo
       ? `升级完成！当前运行固件 v${lastInfo.fwVersion}`
-      : '刷入完成！请点击右上角「连接设备」。',
+      : `刷入完成！${connectError.textContent || '请返回连接页重新连接设备。'}`,
     percent: 100,
   });
 }
@@ -784,9 +820,7 @@ void fetchFirmwareManifest().then((m) => {
 // Auto-reconnect on load
 if (!usb.isSupported()) {
   $('welcome-desc').textContent = '当前浏览器不支持 WebUSB，请使用 Chrome 或 Edge 浏览器打开。';
-  $<HTMLButtonElement>('btn-connect').disabled = true;
+  connectButton.disabled = true;
 } else {
-  void usb.tryAutoReconnect().then((ok) => {
-    if (ok) void onConnected();
-  });
+  void connectMonitor('startup');
 }
